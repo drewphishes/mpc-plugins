@@ -1,0 +1,17 @@
+{
+  "name": "DX7 Probe",
+  "manufacturer": "dBerg Beats",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "DniR",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/dx7-probe-arm32.so",
+  "file64": "VST/dx7-probe-arm64.so",
+  "description": "DX7 Probe: hardware test for native MPC presets. 500 built-in programs; the tone's pitch shows which one is active.",
+  "author": "dBerg Beats",
+  "url": "",
+  "license": "MIT"
+}
