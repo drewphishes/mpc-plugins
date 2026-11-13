@@ -25,6 +25,11 @@
 >   2. choose the FM engine: msfa (Apache-2.0) or Dexed (GPL-3.0). The user decided the licence doesn't matter: the plugin is for them and maybe a friend or two, never for sale. **Choose by sound**: start with msfa, compare a few favourite patches against Dexed by ear, and switch to Dexed's engine only if the user wants its "Mark I" character. With GPL, hand friends the source alongside the plugin;
 >   3. write the plugin: Volume, Transpose, Fine tune and Polyphony, one program per voice, the 155-byte voice in the extra state, and the same `reset()` recall logic as `DX7Probe.cpp`;
 >   4. profile polyphony for the Cortex-A17.
+>   - **List layout the user wants:** one flat list (no 32-patch banks), grouped by sound type worked out from the patch names.
+>     - The converter matches name keywords (e.g. `EP`/`E.PIANO`/`RHODES` → Keys, `BASS` → Bass, `BRASS`/`HORN` → Brass, `STR` → Strings, `ORGAN`, `BELL`/`MALLET`/`VIBE`, `PAD`, `CLAV`, `LEAD`, `SYN`, `FX`/`NOISE`).
+>     - It writes a short prefix (`KEY`, `BAS`, `BRS`, …) and sorts by group. Anything unmatched goes to `OTH`.
+>     - It also writes an editable `categories.csv`, so the user can fix wrong guesses and re-run.
+>     - Patches added later are appended within the list (see "Keep order stable"). Old projects still recall the right sound because the voice is in the chunk.
 >   - The user needs to say where their Dexed `.syx` files are on the Mac (Dexed usually keeps them in `~/Library/Application Support/DigitalSuburban/Dexed/Cartridges`; check).
 > - **Item 2 fails** (no wheel or arrows on the selector): use the fallback at the end of this file, the Patch parameter with generated `replacementStrings`.
 > - **Item 1 fails** (500 too many or too slow): find the largest count that works and split the collection, or fall back the same way.
