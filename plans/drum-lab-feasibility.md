@@ -2,6 +2,14 @@
 
 Date: 2026-11-13 · Manufacturer: dBerg Beats · Target: MPC Live II, MPC OS 3.10.1+
 
+> ## STATUS (updated 2026-11-13) — read this first in a new session
+>
+> - **Plan approved by the user** (all the §2 "what we build instead" changes are accepted). Plugin name **Drum Lab**, manufacturer **dBerg Beats**, uid `DJe7` (permanent).
+> - **Milestone 1 is done on the computer**: project in `plugins/Drum Lab/`, builds clean, `host_sim` has 0 failures, `bash "plugins/Drum Lab/tests/run_tests.sh"` passes 11/11. Committed and pushed.
+> - **Waiting on**: the user runs the 13-item hardware checklist in `plugins/Drum Lab/README.md` on their MPC Live II and reports results.
+> - `build/` is not in git. On a fresh checkout, rebuild first: `python3 tools/build.py "plugins/Drum Lab" --target native`, then `python3 "plugins/Drum Lab/skin_src/make_skin.py"`, then `python3 tools/build.py "plugins/Drum Lab"`.
+> - **Next**: use the hardware results to choose a live-display UI (meters, 24-band analyzer, dotted EQ curve) or a static UI. Then freeze the parameter list and start Milestone 2 (EQ, compressor, saturation, with numeric DSP tests).
+
 Every statement below is tagged:
 
 - **[V-SDK]** verified from this SDK's docs and source (`docs/`, `framework/`)
