@@ -22,7 +22,7 @@
 > **Next, depending on the results**
 > - **Checklist items 1–4 pass** (500 listed, the wheel and arrows step one at a time, the change is immediate, projects recall): build the real plugin as designed below:
 >   1. write `tools/syx_to_presets.py` (dedupe, 24-character names, `presets.lock.json` for a stable order);
->   2. choose the FM engine: msfa (Apache-2.0) or Dexed (GPL-3.0), and ask the user about the licence;
+>   2. choose the FM engine: msfa (Apache-2.0) or Dexed (GPL-3.0). The user decided the licence doesn't matter: the plugin is for them and maybe a friend or two, never for sale. **Choose by sound**: start with msfa, compare a few favourite patches against Dexed by ear, and switch to Dexed's engine only if the user wants its "Mark I" character. With GPL, hand friends the source alongside the plugin;
 >   3. write the plugin: Volume, Transpose, Fine tune and Polyphony, one program per voice, the 155-byte voice in the extra state, and the same `reset()` recall logic as `DX7Probe.cpp`;
 >   4. profile polyphony for the Cortex-A17.
 >   - The user needs to say where their Dexed `.syx` files are on the Mac (Dexed usually keeps them in `~/Library/Application Support/DigitalSuburban/Dexed/Cartridges`; check).
