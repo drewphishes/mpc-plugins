@@ -32,6 +32,11 @@
 >     - Patches added later are appended within the list (see "Keep order stable"). Old projects still recall the right sound because the voice is in the chunk.
 >   - The user needs to say where their Dexed `.syx` files are on the Mac (Dexed usually keeps them in `~/Library/Application Support/DigitalSuburban/Dexed/Cartridges`; check).
 > - **Item 2 fails** (no wheel or arrows on the selector): use the fallback at the end of this file, the Patch parameter with generated `replacementStrings`.
+> - **Checklist item 9 (preset categories):**
+>   - The user wants Bass/Lead/Pad/Pluck-style sections like the MPC's own instruments.
+>   - The SDK documents no preset-category support. The planned fallback is category prefixes in the names (see "List layout").
+>   - If **Host Asks** shows `C` or `M`, the MPC does query VST2 MIDI program names or categories. A second probe should then answer those queries (`effGetMidiProgramCategory` etc.; this needs a dispatcher wrapper like the probe's) to see whether real categories appear.
+>   - If it shows `-` or only `U`, stay with prefixes. Note any `U` as an undocumented query.
 > - **Item 1 fails** (500 too many or too slow): find the largest count that works and split the collection, or fall back the same way.
 
 Date: 2026-11-13. This replaces the library-browser design in `plans/dx7-library-feasibility.md`. There is no browser, no folder scanning and no categories. The DX7 patches are the plugin's **built-in programs**, and the MPC's own preset selector browses them.

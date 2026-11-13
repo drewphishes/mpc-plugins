@@ -35,6 +35,11 @@
 //   1 release  Release  ms   note release time
 //   2 patch    Patch    -    active patch / fallback selector, shows the patch name
 //   3 recall   Recall   -    read-only diagnostic (see above)
+//   4 hostask  Host Asks -   read-only diagnostic: did the MPC ask about preset CATEGORIES?
+//       - = nothing   C = canDo "midiProgramNames"   D = effGetNumProgramCategories (old VST2)
+//       M = a MIDI program name/category opcode (62-66)   U = some other, undocumented canDo string
+//       Recorded by a thin wrapper around the framework's dispatcher (see the end of this file);
+//       the answers sent back are unchanged, so the host sees a plain SDK plugin.
 
 #include "mpc_plugin.h"
 #include "dsp/oscillator.h"
@@ -52,6 +57,7 @@ enum ParamIndex
     kRelease,
     kPatch,
     kRecall,
+    kHostAsks,
     kNumParams
 };
 
@@ -88,6 +94,9 @@ public:
         mpc::Param recall = mpc::intParam("recall", "Recall", 0, 1, 0);
         recall.automatable = false;
         addParam(recall);
+        mpc::Param asks = mpc::intParam("hostask", "Host Asks", 0, 1, 0);
+        asks.automatable = false;
+        addParam(asks);
 
         // 500 programs with empty value lists: names only. The real plugin will
         // generate these from the user's .syx files.
@@ -190,6 +199,17 @@ public:
             if (out.empty()) out = "-";
             return true;
         }
+        if (index == kHostAsks)
+        {
+            const uint32_t q = hostQueries_.load(std::memory_order_relaxed);
+            out.clear();
+            if (q & kAskCanDoMidiPrograms) out += 'C';
+            if (q & kAskOldCategories)     out += 'D';
+            if (q & kAskMidiProgramOps)    out += 'M';
+            if (q & kAskOtherCanDo)        out += 'U';
+            if (out.empty()) out = "-";
+            return true;
+        }
         return false;
     }
 
@@ -209,7 +229,30 @@ public:
         if (p >= 0 && p < kNumPatches) stagedPatch_.store(p, std::memory_order_release);
     }
 
+    // Called by the dispatcher wrapper for every host message, on whatever thread sent it.
+    void noteHostQuery(VstInt32 opcode, const void* ptr)
+    {
+        uint32_t bit = 0;
+        if (opcode == effGetNumProgramCategories_Deprecated) bit = kAskOldCategories;
+        else if (opcode >= effGetMidiProgramName && opcode <= effGetMidiKeyName) bit = kAskMidiProgramOps;
+        else if (opcode == effCanDo && ptr != nullptr)
+        {
+            const char* s = static_cast<const char*>(ptr);
+            static const char* const kDocumented[] = { "receiveVstEvents", "receiveVstMidiEvent", "sendVstEvents",
+                                                       "sendVstMidiEvent", "receiveVstTimeInfo", "bypass", "MPE", "offline" };
+            if (std::strcmp(s, "midiProgramNames") == 0) bit = kAskCanDoMidiPrograms;
+            else
+            {
+                bit = kAskOtherCanDo;
+                for (const char* k : kDocumented) if (std::strcmp(s, k) == 0) { bit = 0; break; }
+            }
+        }
+        if (bit) hostQueries_.fetch_or(bit, std::memory_order_relaxed);
+    }
+
 private:
+    enum : uint32_t { kAskCanDoMidiPrograms = 1, kAskOldCategories = 2, kAskMidiProgramOps = 4, kAskOtherCanDo = 8 };
+
     static mpc::PluginInfo makeInfo()
     {
         mpc::PluginInfo info;
@@ -278,6 +321,30 @@ private:
     std::atomic<int> stagedPatch_{-1};    // UI -> audio: patch from a loaded chunk
     std::atomic<int> requestedPatch_{0};  // UI -> audio: Patch parameter
     std::atomic<uint32_t> history_{0};    // Recall diagnostic
+    std::atomic<uint32_t> hostQueries_{0}; // Host Asks diagnostic
 };
 
-MPC_PLUGIN_ENTRY(DX7Probe)
+// ---------------------------------------------------------------------------
+// Entry point: the same as MPC_PLUGIN_ENTRY(DX7Probe), plus a wrapper around the
+// framework's dispatcher that records category-related host questions before
+// passing every message on unchanged. Probe-only; the real plugin uses the macro.
+// ---------------------------------------------------------------------------
+static VstIntPtr probeDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr value, void* ptr, float opt)
+{
+    if (e != nullptr && e->object != nullptr && opcode != effClose)
+        static_cast<DX7Probe*>(static_cast<mpc::Plugin*>(e->object))->noteHostQuery(opcode, ptr);
+    return mpc::detail::dispatcher(e, opcode, index, value, ptr, opt);
+}
+
+extern "C" MPC_EXPORT AEffect* VSTPluginMain(audioMasterCallback host)
+{
+    if (host != nullptr && host(nullptr, audioMasterVersion, 0, 0, nullptr, 0.0f) == 0)
+        return nullptr;   // host is VST1 only
+    AEffect* e = mpc::detail::createEffect(new DX7Probe(), host);
+    if (e != nullptr) e->dispatcher = &probeDispatcher;
+    return e;
+}
+
+#if defined(__APPLE__)
+extern "C" MPC_EXPORT AEffect* main_macho(audioMasterCallback host) { return VSTPluginMain(host); }
+#endif

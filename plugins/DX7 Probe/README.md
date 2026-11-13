@@ -18,6 +18,7 @@ A **hardware test**, not a synth. It finds out whether the planned DX7 patch pla
 | **Release** | Note release time. |
 | **Patch** | The fallback selector. It shows the active patch's name; turning it changes the patch without using the preset list. |
 | **Recall** | Read-only. Shows the last four patch-selection events, newest on the right. **C** = project or preset state loaded. **S** = the MPC re-applied the saved program and the probe kept the saved patch. **P** = a preset was picked in the selector. **K** = the Patch control changed the patch. Leave the page and come back if it doesn't seem to update. |
+| **Host Asks** (HOST page) | Read-only. Records whether the MPC asks the plugin about **preset categories** (Bass, Lead, Pad… sections). **-** = never asked. **C** = asked whether the plugin has MIDI program names. **D** = asked for the old VST2 program-category count. **M** = asked for a MIDI program name or category. **U** = asked some other, undocumented question. The probe's answers are unchanged; it only listens. |
 
 ## Install
 
@@ -45,6 +46,7 @@ Write down the answer to each item. Items 1–4 decide whether the real plugin c
 6. **User presets.** Save a user preset from the plugin's preset menu (if offered). Does it appear in the same list as the 500 built-ins, or separately? Does it recall the right pitch?
 7. **Two instances.** Put the probe on two tracks with different presets, then save and reload. Does each come back right?
 8. **Stability.** Play fast while scrolling presets for a minute. Are there any crashes, clicks beyond the expected note cut, or CPU warnings?
+9. **Preset categories.** After loading the plugin, opening the preset selector and scrolling a little, go to the **HOST** page. What does **Host Asks** show? Leave the page and come back if needed. Also, does the selector have any category or filter option for this plugin?
 
 ## Notes
 
