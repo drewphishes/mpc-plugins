@@ -1242,9 +1242,26 @@ static int runTest(const std::string& path, const TestOptions& opt)
             for (int i = 0; i < numParams; ++i) { savedVals[(size_t)i] = getParam(e, i); savedText[(size_t)i] = getStr(e, effGetParamDisplay, i); }
             rep.info("state chunk is %ld bytes", (long)n);
 
-            for (int i = 0; i < numParams; ++i) setParam(e, i, uni(rng));
+            // Values as the plugin reports them right after the random writes (already quantised).
+            std::vector<float> randomVals((size_t)numParams);
+            for (int i = 0; i < numParams; ++i) { setParam(e, i, uni(rng)); randomVals[(size_t)i] = getParam(e, i); }
             std::vector<MidiEv> none;
             r.run("render (after randomising parameters)", 2.0 * opt.block / opt.sr, opt.block, none, !instrument, false, false, nullptr);
+
+            // Parameters the plugin rewrote by itself while processing, with no host write in between, are
+            // plugin-driven displays (meters, read-only values). They cannot round-trip by design.
+            std::vector<bool> pluginDriven((size_t)numParams, false);
+            std::string drivenNames;
+            int numDriven = 0;
+            for (int i = 0; i < numParams; ++i)
+                if (std::fabs(getParam(e, i) - randomVals[(size_t)i]) > 1e-4f)
+                {
+                    pluginDriven[(size_t)i] = true;
+                    if (numDriven++ < 12) drivenNames += (drivenNames.empty() ? "" : ", ") + p.paramNames[(size_t)i];
+                }
+            if (numDriven)
+                rep.info("%d plugin-driven parameter(s) changed by the plugin itself while processing and are not "
+                         "compared below: %s%s", numDriven, drivenNames.c_str(), numDriven > 12 ? ", ..." : "");
 
             setPhase("effSetChunk");
             VstIntPtr ok = disp(e, effSetChunk, 0, n, saved.data());
@@ -1252,6 +1269,7 @@ static int runTest(const std::string& path, const TestOptions& opt)
             int bad = 0, quant = 0;
             for (int i = 0; i < numParams; ++i)
             {
+                if (pluginDriven[(size_t)i]) continue;
                 float now = getParam(e, i);
                 if (std::fabs(now - savedVals[(size_t)i]) <= 1e-4f) continue;
                 if (getStr(e, effGetParamDisplay, i) == savedText[(size_t)i]) { ++quant; continue; }
@@ -1263,7 +1281,7 @@ static int runTest(const std::string& path, const TestOptions& opt)
             }
             if (ok == 0) rep.info("effSetChunk returned 0 (the MPC ignores the return value)");
             if (bad) rep.fail("state round-trip: %d parameter(s) did not come back from the saved chunk", bad);
-            else rep.pass("state round-trip: all %d parameters restored from the chunk%s", numParams,
+            else rep.pass("state round-trip: all %d parameters restored from the chunk%s", numParams - numDriven,
                           quant ? " (discrete values quantised, text identical)" : "");
 
             void* again = nullptr;

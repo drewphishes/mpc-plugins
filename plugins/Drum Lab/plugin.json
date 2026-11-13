@@ -1,0 +1,17 @@
+{
+  "name": "Drum Lab",
+  "manufacturer": "dBerg Beats",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "DJe7",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/drum-lab-arm32.so",
+  "file64": "VST/drum-lab-arm64.so",
+  "description": "Drum Lab: drum-bus processor (Dust, Lo-Fi, Saturation, Compression, EQ, Stereo). Milestone 1 foundation/probe build.",
+  "author": "dBerg Beats",
+  "url": "",
+  "license": "MIT"
+}
