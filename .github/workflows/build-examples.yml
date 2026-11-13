@@ -1,8 +1,8 @@
 name: Build examples
 
+# Disabled on this fork: runs only when started by hand from the Actions tab.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
