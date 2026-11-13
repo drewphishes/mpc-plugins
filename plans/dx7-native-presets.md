@@ -1,5 +1,34 @@
 # DX7 patch player: native MPC preset integration
 
+> ## STATUS (updated 2026-11-13): read this first in a new session
+>
+> **Decided**
+> - Build a simple **DX7 patch player**: no library browser, no folder scanning, no categories, no patch editor.
+> - Your 200–500 Dexed `.syx` patches become the plugin's **built-in programs**, browsed with the MPC's native preset selector.
+> - Manufacturer **dBerg Beats**. The real plugin's name is not chosen yet; confirm it before scaffolding.
+>
+> **Done**
+> - **DX7 Probe**, in `plugins/DX7 Probe/` (uid `DniR`): a test plugin with 500 programs and a tone whose pitch shows the active one.
+>   - Builds clean; `host_sim` 19/19.
+>   - Recall is correct in every restore order, checked with a scratch harness that isn't kept in the repo.
+>   - Committed and pushed.
+>
+> **Waiting on**
+> - The user runs the 8-item hardware checklist in `plugins/DX7 Probe/README.md` on the Live II, alongside the Drum Lab checklist.
+>
+> **On a fresh checkout**
+> - `build/` isn't in git. Rebuild with `python3 tools/build.py "plugins/DX7 Probe"`.
+>
+> **Next, depending on the results**
+> - **Checklist items 1–4 pass** (500 listed, the wheel and arrows step one at a time, the change is immediate, projects recall): build the real plugin as designed below:
+>   1. write `tools/syx_to_presets.py` (dedupe, 24-character names, `presets.lock.json` for a stable order);
+>   2. choose the FM engine: msfa (Apache-2.0) or Dexed (GPL-3.0), and ask the user about the licence;
+>   3. write the plugin: Volume, Transpose, Fine tune and Polyphony, one program per voice, the 155-byte voice in the extra state, and the same `reset()` recall logic as `DX7Probe.cpp`;
+>   4. profile polyphony for the Cortex-A17.
+>   - The user needs to say where their Dexed `.syx` files are on the Mac (Dexed usually keeps them in `~/Library/Application Support/DigitalSuburban/Dexed/Cartridges`; check).
+> - **Item 2 fails** (no wheel or arrows on the selector): use the fallback at the end of this file, the Patch parameter with generated `replacementStrings`.
+> - **Item 1 fails** (500 too many or too slow): find the largest count that works and split the collection, or fall back the same way.
+
 Date: 2026-11-13. This replaces the library-browser design in `plans/dx7-library-feasibility.md`. There is no browser, no folder scanning and no categories. The DX7 patches are the plugin's **built-in programs**, and the MPC's own preset selector browses them.
 
 Tags: **[V-SDK]** = in this SDK's source or docs (path:line). **[HW]** = only a test on the Live II can settle it. **[ASSUMED]** = a reasonable inference that nothing in the repo states.
