@@ -2,127 +2,150 @@
 //
 // SPDX-License-Identifier: MIT
 //
-// MILESTONE 1: "PROBE BUILD"
-// ---------------------------------------------------------------------------
-// This build is the technical foundation and a hardware probe, not the finished
-// plugin. It does two things:
+// MILESTONE 2: core DSP (Saturation, Compression, six-band EQ) on the frozen parameter list
+// (plans/drum-lab-params.md). Dust and Lo-Fi are pass-through slots until Milestone 3.
 //
-//   1. A clean, click-free stereo pass-through with the master controls that
-//      the final plugin keeps (Output, Input, Mix, Bypass), plus I/O metering.
-//   2. Exercises every UI mechanism the full design depends on, so we can see
-//      on a real MPC Live II which of them work:
-//        - read-only "display" parameters that the plugin writes itself
-//          (meters, an LFO trace, a dotted "curve", a Modified lamp)
-//        - labels whose text the plugin changes (the module-order strip)
-//        - momentary buttons the plugin resets itself (the order swap buttons)
-//        - an XY pad bound to two parameters (future EQ point dragging)
-//        - a numeric keypad overlay
+// Signal flow:
 //
-// Signal flow (today):
+//   in --+--> Input gain --> [slot 1] -> [slot 2] -> [slot 3] -> [slot 4] -> [slot 5] --> Mix --> Output --> Bypass xfade --> out
+//        |                    (any order of DUST, LO-FI, SAT, COMP, EQ; saved as "order")   ^                    ^
+//        +--> 15-sample delay (= plugin latency) ------------------------------------------+--------------------+
 //
-//   in --> Input gain --> [ processing chain: empty in M1 ] --> Mix (vs dry) --+
-//    |                                                                         |
-//    +----------------------------- dry ---------------------------------------+--> Bypass xfade --> Output gain --> out
+//   The saturation module always delays its signal by 15 samples (2x oversampling filters, or a
+//   plain delay when oversampling is off), so the plugin's latency is constant and reported to the
+//   host, and the dry path is delayed to match: Mix and Bypass never comb-filter.
 //
-//   Meters: In L/R measured at the plugin input, Out L/R at the plugin output.
+// Live display values (meters, GR, slot names, Modified lamp) are automatable parameters that a
+// small low-priority thread reports to the MPC with audioMasterAutomate 15 times a second. That is
+// the only way the MPC redraws plugin-written values (verified on a Live II in M1d). The same
+// thread reports user parameters the plugin changed itself (band Reset, chain order after a swap),
+// so their knobs follow.
 //
-// Parameter ids of the master section (out, in, mix, bypass) are intended to be
-// permanent. Every "probe_" parameter and the meter/slot parameters may be
-// replaced before release; see plans/drum-lab-feasibility.md.
+// Parameter ids and order are permanent from M2 on; new parameters are appended at the end.
 
 #include "mpc_plugin.h"
 #include "dsp/smoother.h"
 
+#include "dl_util.h"
+#include "dl_sat.h"
+#include "dl_comp.h"
+#include "dl_eq.h"
+
 #include <atomic>
 #include <chrono>
-#include <thread>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace {
 
 enum ParamIndex
 {
-    // --- master (kept in the final plugin) --------------------------------
-    kOutput = 0,   // dB. Parameter 0: the host nudges it on every load, so it is only a smoothed gain.
-    kInput,        // dB, before the processing chain
-    kMix,          // % processed signal vs. dry input
-    kBypass,       // global bypass, crossfaded
-
-    // --- display parameters (written by the plugin, read by the skin) ------
-    kMeterInL, kMeterInR, kMeterOutL, kMeterOutR,   // 0..1 = -60..0 dBFS peak with release
-
-    // --- module order strip ------------------------------------------------
-    kSlot1, kSlot2, kSlot3, kSlot4, kSlot5,         // which module sits in each slot (written by the plugin)
-    kSwap12, kSwap23, kSwap34, kSwap45,             // momentary: tap swaps two neighbouring slots
-    kModified,                                      // lamp: on when master values differ from the program
-
-    // --- probe-only parameters ---------------------------------------------
-    kProbeRate,                                     // Hz, speed of the probe LFO
-    kProbeLfo,                                      // display: slow sine, drives Meter + Plotter
-    kCurve1, kCurve2, kCurve3, kCurve4, kCurve5, kCurve6, kCurve7, kCurve8,  // display: travelling wave
-    kProbeX,                                        // XY pad horizontal (a frequency, log)
-    kProbeY,                                        // XY pad vertical (a gain)
-    kProbeNum,                                      // numeric keypad overlay target
-
-    // --- M1b redraw probe (appended) -----------------------------------------
-    kNotify,                                        // how display values are pushed to the screen (see kNotify* below)
-    kProbeLfoB,                                     // display: same LFO, but declared automatable
+    // master
+    kOutput = 0, kInput, kMix, kBypass, kOrder,
+    // saturation
+    kSatOn, kSatAmount, kSatRoute, kSatOs,
+    kSatAOn, kSatAType, kSatADrive, kSatATone, kSatATrim, kSatAMix,
+    kSatBOn, kSatBType, kSatBDrive, kSatBTone, kSatBTrim, kSatBMix,
+    kSatBalance, kSatMix,
+    // compressor
+    kCompOn, kCompAmount, kCompMode, kCompChar, kCompThresh, kCompRatio, kCompAttack, kCompRelease,
+    kCompAutoRel, kCompKnee, kCompMakeup, kCompAutoMk, kCompScHpf, kCompLink, kCompMix,
+    // EQ
+    kEqOn, kEqDepth,
+    kHpOn, kHpFreq, kHpQ, kHpSlope, kHpReset,
+    kLoOn, kLoType, kLoFreq, kLoGain, kLoQ, kLoReset,
+    kLmOn, kLmFreq, kLmGain, kLmQ, kLmReset,
+    kHmOn, kHmFreq, kHmGain, kHmQ, kHmReset,
+    kHiOn, kHiType, kHiFreq, kHiGain, kHiQ, kHiReset,
+    kLpOn, kLpFreq, kLpQ, kLpSlope, kLpReset,
+    kAnMode, kAnSpeed, kAnHold, kAnFreeze, kAnRange,
+    // display (written by the plugin)
+    kMeterInL, kMeterInR, kMeterOutL, kMeterOutR, kGr,
+    kSlot1, kSlot2, kSlot3, kSlot4, kSlot5,
+    kSwap12, kSwap23, kSwap34, kSwap45,
+    kModified,
 
     kNumParams
 };
+static_assert(kOrder == 4 && kSatOn == 5 && kCompOn == 23 && kEqOn == 38 && kAnMode == 72, "frozen layout");
+static_assert(kMeterInL == 77 && kModified == 91 && kNumParams == 92, "frozen layout");
 
+constexpr int kLastPresetParam = kAnRange;       // programs cover 0..76; display parameters are never stored
 constexpr int kNumSlots = 5;
-constexpr int kNumCurve = 8;
+enum Module { kDust = 0, kLoFi, kSat, kComp, kEq };
 const char* const kModuleNames[kNumSlots] = {"DUST", "LO-FI", "SAT", "COMP", "EQ"};
+const char* const kModuleShort[kNumSlots] = {"D", "L", "S", "C", "E"};
 
-// HOW LIVE DISPLAYS REACH THE MPC SCREEN (M1d)
-// The MPC only redraws a value the plugin changed by itself when the plugin calls
-// audioMasterAutomate for it, AND the parameter is automatable, AND the widget is
-// one the MPC redraws: a film-strip Knob (no touch action) works; the Meter,
-// Slider and Indicator widgets did not (M1/M1b on a Live II, and the hardware notes
-// of the MIT-licensed 3dthc/mpc-vst-plugins wrapper, whose Shapey EQ shows a live
-// 72-bar analyzer this way at ~10 updates/s).
-// Calling the host from the audio thread can stall the MPC's audio workers (seen
-// on a Live III with constant meters), so by default a small low-priority thread
-// of our own sends the updates. Notify on the PROBE page picks the route:
-//   Off          - never tell the host (M1 behaviour)
-//   Audio thread - from process(), as the Shapey wrapper does
-//   Own thread   - from Drum Lab's own notifier thread (default)
-enum NotifyMode { kNotifyOff = 0, kNotifyAudio, kNotifyThread };
-constexpr float kNotifyRateHz = 15.0f;
-
+constexpr int kLatency = dl::SatModule::kLatency;
 constexpr float kMeterFloorDb = -60.0f;
-constexpr float kTwoPi = 6.28318530717959f;
+constexpr float kGrRangeDb = 24.0f;
+constexpr float kNotifyRateHz = 15.0f;
+constexpr int kMaxChunk = 512;
 
-// Factory programs for M1: plain values of the master parameters only.
-// Programs never touch display, slot or probe parameters (values beyond the
-// list are left alone by the framework).
-struct MasterProgram { const char* name; float out, in, mix, bypass; };
-const MasterProgram kPrograms[] = {
-    {"Init",        0.0f, 0.0f, 100.0f, 0.0f},
-    {"Probe Hot",  -6.0f, 6.0f, 100.0f, 0.0f},
-};
-constexpr int kNumPrograms = (int)(sizeof(kPrograms) / sizeof(kPrograms[0]));
+// Gains are rounded to 0.01 dB so 0.0 dB is exactly unity (bit-exact pass-through).
+inline float dbToGainRounded(float db) { return std::pow(10.0f, std::round(db * 100.0f) * 0.0005f); }
 
-// Gains are rounded to 0.01 dB: the host's 0..1 float mapping turns "0.0 dB" into
-// 0.0000007 dB, and the rounding makes 0 dB exactly unity (bit-exact pass-through).
-inline float dbToGain(float db) { return std::pow(10.0f, std::round(db * 100.0f) * 0.0005f); }
+// ----- chain order: index 0..119 <-> permutation of the 5 modules (Lehmer code) ---------------
+inline void decodeOrder(int index, int perm[kNumSlots])
+{
+    int pool[kNumSlots] = {0, 1, 2, 3, 4};
+    int n = kNumSlots;
+    index = index < 0 ? 0 : (index > 119 ? 119 : index);
+    static const int fact[kNumSlots] = {24, 6, 2, 1, 1};
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        const int k = index / fact[s];
+        index %= fact[s];
+        perm[s] = pool[k];
+        for (int j = k; j < n - 1; ++j) pool[j] = pool[j + 1];
+        --n;
+    }
+}
+inline int encodeOrder(const int perm[kNumSlots])
+{
+    static const int fact[kNumSlots] = {24, 6, 2, 1, 1};
+    int index = 0;
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        int smaller = 0;
+        for (int j = s + 1; j < kNumSlots; ++j) if (perm[j] < perm[s]) ++smaller;
+        index += smaller * fact[s];
+    }
+    return index;
+}
 
-// Peak meter with ~20 dB/s release, computed per block (cheap: one compare per sample).
+// Peak meter with ~20 dB/s release, computed per block.
 struct PeakMeter
 {
     float levelDb = kMeterFloorDb;
     void update(float blockPeak, int frames, float sampleRate)
     {
         const float peakDb = blockPeak > 1.0e-6f ? 20.0f * std::log10(blockPeak) : kMeterFloorDb;
-        const float decayDb = 20.0f * (float)frames / sampleRate;   // 20 dB per second
+        const float decayDb = 20.0f * (float)frames / sampleRate;
         levelDb = peakDb > levelDb - decayDb ? peakDb : levelDb - decayDb;
         if (levelDb < kMeterFloorDb) levelDb = kMeterFloorDb;
     }
     float normalised() const { return mpc::clamp((levelDb - kMeterFloorDb) / -kMeterFloorDb, 0.0f, 1.0f); }
 };
+
+// Band reset buttons and the parameters each one restores.
+struct BandReset { int button; int first; int last; };
+const BandReset kBandResets[] = {
+    {kHpReset, kHpOn, kHpSlope}, {kLoReset, kLoOn, kLoQ}, {kLmReset, kLmOn, kLmQ},
+    {kHmReset, kHmOn, kHmQ}, {kHiReset, kHiOn, kHiQ}, {kLpReset, kLpOn, kLpSlope},
+};
+constexpr int kNumBandResets = 6;
+
+inline bool isMomentary(int i)
+{
+    for (const BandReset& r : kBandResets) if (r.button == i) return true;
+    return false;
+}
 
 } // namespace
 
@@ -132,65 +155,122 @@ public:
     DrumLab() : mpc::Plugin(makeInfo())
     {
         using namespace mpc;
+        const std::vector<std::string> satTypes = {"Tape", "Console", "Sampler", "Tube", "Transistor", "Clip"};
+        const std::vector<std::string> slopes = {"12 dB", "24 dB", "48 dB"};
 
-        // Master ------------------------------------------------------------
-        addParam(floatParam("out",    "Output", -24.0f, 12.0f, 0.0f,   "dB", 1));
+        // Master ------------------------------------------------------------------------------
+        addParam(floatParam("out",    "Output", -24.0f, 12.0f, 0.0f,   "dB", 1));   // 0: harmless when nudged
         addParam(floatParam("in",     "Input",  -24.0f, 24.0f, 0.0f,   "dB", 1));
         addParam(floatParam("mix",    "Mix",      0.0f, 100.0f, 100.0f, "%", 0));
         addParam(boolParam ("bypass", "Bypass", false));
+        addParam(intParam  ("order",  "Chain Order", 0, 119, 0));
 
-        // Meters (display only) -------------------------------------------
-        addParam(display(floatParam("m_in_l",  "In L",  0.0f, 1.0f, 0.0f)));
-        addParam(display(floatParam("m_in_r",  "In R",  0.0f, 1.0f, 0.0f)));
-        addParam(display(floatParam("m_out_l", "Out L", 0.0f, 1.0f, 0.0f)));
-        addParam(display(floatParam("m_out_r", "Out R", 0.0f, 1.0f, 0.0f)));
+        // Saturation --------------------------------------------------------------------------
+        addParam(boolParam ("sat_on",      "Sat On", false));
+        addParam(floatParam("sat_amount",  "Sat Amount", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(choiceParam("sat_route",  "Routing", {"Serial", "Parallel"}, 0));
+        addParam(choiceParam("sat_os",     "Oversample", {"Off", "2x"}, 1));
+        addParam(boolParam ("sat_a_on",    "A On", true));
+        addParam(choiceParam("sat_a_type", "A Type", satTypes, dl::kTape));
+        addParam(floatParam("sat_a_drive", "A Drive", 0.0f, 24.0f, 6.0f, "dB", 1));
+        addParam(floatParam("sat_a_tone",  "A Tone", -100.0f, 100.0f, 0.0f, "%", 0));
+        addParam(floatParam("sat_a_trim",  "A Trim", -12.0f, 12.0f, 0.0f, "dB", 1));
+        addParam(floatParam("sat_a_mix",   "A Mix", 0.0f, 100.0f, 100.0f, "%", 0));
+        addParam(boolParam ("sat_b_on",    "B On", false));
+        addParam(choiceParam("sat_b_type", "B Type", satTypes, dl::kConsole));
+        addParam(floatParam("sat_b_drive", "B Drive", 0.0f, 24.0f, 6.0f, "dB", 1));
+        addParam(floatParam("sat_b_tone",  "B Tone", -100.0f, 100.0f, 0.0f, "%", 0));
+        addParam(floatParam("sat_b_trim",  "B Trim", -12.0f, 12.0f, 0.0f, "dB", 1));
+        addParam(floatParam("sat_b_mix",   "B Mix", 0.0f, 100.0f, 100.0f, "%", 0));
+        addParam(floatParam("sat_balance", "A/B Balance", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(floatParam("sat_mix",     "Sat Mix", 0.0f, 100.0f, 100.0f, "%", 0));
 
-        // Order strip -------------------------------------------------------
+        // Compressor --------------------------------------------------------------------------
+        addParam(boolParam ("comp_on",      "Comp On", false));
+        addParam(floatParam("comp_amount",  "Comp Amount", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(choiceParam("comp_mode",   "Mode", {"Glue", "Punch", "Smash"}, dl::kGlue));
+        addParam(choiceParam("comp_char",   "Character", {"Clean", "Analog"}, 0));
+        addParam(floatParam("comp_thresh",  "Threshold", -48.0f, 0.0f, -12.0f, "dB", 1));
+        addParam(logParam  ("comp_ratio",   "Ratio", 1.5f, 20.0f, 4.0f, ":1", 1));
+        addParam(logParam  ("comp_attack",  "Attack", 1.0f, 100.0f, 10.0f, "ms", 1));
+        addParam(logParam  ("comp_release", "Release", 20.0f, 500.0f, 150.0f, "ms", 0));
+        addParam(boolParam ("comp_autorel", "Auto Release", false));
+        addParam(floatParam("comp_knee",    "Knee", 0.0f, 12.0f, 6.0f, "dB", 1));
+        addParam(floatParam("comp_makeup",  "Makeup", 0.0f, 24.0f, 0.0f, "dB", 1));
+        addParam(boolParam ("comp_automk",  "Auto Makeup", false));
+        addParam(logParam  ("comp_schpf",   "SC HPF", 20.0f, 300.0f, 20.0f, "Hz", 0));
+        addParam(floatParam("comp_link",    "Stereo Link", 0.0f, 100.0f, 100.0f, "%", 0));
+        addParam(floatParam("comp_mix",     "Comp Mix", 0.0f, 100.0f, 100.0f, "%", 0));
+
+        // EQ ----------------------------------------------------------------------------------
+        addParam(boolParam ("eq_on",    "EQ On", false));
+        addParam(floatParam("eq_depth", "EQ Depth", 0.0f, 200.0f, 100.0f, "%", 0));
+
+        addParam(boolParam ("hp_on",    "HP On", false));
+        addParam(logParam  ("hp_freq",  "HP Freq", 20.0f, 1000.0f, 30.0f, "Hz", 0));
+        addParam(logParam  ("hp_q",     "HP Q", 0.5f, 2.0f, 0.71f, "", 2));
+        addParam(choiceParam("hp_slope", "HP Slope", slopes, 1));
+        addParam(boolParam ("hp_reset", "HP Reset", false));
+
+        addParam(boolParam ("lo_on",    "Low On", true));
+        addParam(choiceParam("lo_type", "Low Type", {"Shelf", "Bell"}, 0));
+        addParam(logParam  ("lo_freq",  "Low Freq", 20.0f, 1000.0f, 80.0f, "Hz", 0));
+        addParam(floatParam("lo_gain",  "Low Gain", -18.0f, 18.0f, 0.0f, "dB", 1));
+        addParam(logParam  ("lo_q",     "Low Q", 0.3f, 4.0f, 0.71f, "", 2));
+        addParam(boolParam ("lo_reset", "Low Reset", false));
+
+        addParam(boolParam ("lm_on",    "LoMid On", true));
+        addParam(logParam  ("lm_freq",  "LoMid Freq", 40.0f, 4000.0f, 300.0f, "Hz", 0));
+        addParam(floatParam("lm_gain",  "LoMid Gain", -18.0f, 18.0f, 0.0f, "dB", 1));
+        addParam(logParam  ("lm_q",     "LoMid Q", 0.2f, 10.0f, 1.0f, "", 2));
+        addParam(boolParam ("lm_reset", "LoMid Reset", false));
+
+        addParam(boolParam ("hm_on",    "HiMid On", true));
+        addParam(logParam  ("hm_freq",  "HiMid Freq", 300.0f, 16000.0f, 3000.0f, "Hz", 0));
+        addParam(floatParam("hm_gain",  "HiMid Gain", -18.0f, 18.0f, 0.0f, "dB", 1));
+        addParam(logParam  ("hm_q",     "HiMid Q", 0.2f, 10.0f, 1.0f, "", 2));
+        addParam(boolParam ("hm_reset", "HiMid Reset", false));
+
+        addParam(boolParam ("hi_on",    "High On", true));
+        addParam(choiceParam("hi_type", "High Type", {"Shelf", "Bell"}, 0));
+        addParam(logParam  ("hi_freq",  "High Freq", 1000.0f, 20000.0f, 8000.0f, "Hz", 0));
+        addParam(floatParam("hi_gain",  "High Gain", -18.0f, 18.0f, 0.0f, "dB", 1));
+        addParam(logParam  ("hi_q",     "High Q", 0.3f, 4.0f, 0.71f, "", 2));
+        addParam(boolParam ("hi_reset", "High Reset", false));
+
+        addParam(boolParam ("lp_on",    "LP On", false));
+        addParam(logParam  ("lp_freq",  "LP Freq", 1000.0f, 20000.0f, 18000.0f, "Hz", 0));
+        addParam(logParam  ("lp_q",     "LP Q", 0.5f, 2.0f, 0.71f, "", 2));
+        addParam(choiceParam("lp_slope", "LP Slope", slopes, 1));
+        addParam(boolParam ("lp_reset", "LP Reset", false));
+
+        addParam(choiceParam("an_mode",   "Analyzer", {"Off", "Pre", "Post", "Pre+Post"}, 2));
+        addParam(choiceParam("an_speed",  "Response", {"Fast", "Medium", "Slow"}, 1));
+        addParam(boolParam ("an_hold",    "Peak Hold", false));
+        addParam(boolParam ("an_freeze",  "Freeze", false));
+        addParam(choiceParam("an_range",  "Range", {"36 dB", "48 dB", "60 dB", "90 dB"}, 2));
+
+        // Display (plugin-written; automatable on purpose, see the header comment) ----------------
+        addParam(floatParam("m_in_l",  "In L",  0.0f, 1.0f, 0.0f));
+        addParam(floatParam("m_in_r",  "In R",  0.0f, 1.0f, 0.0f));
+        addParam(floatParam("m_out_l", "Out L", 0.0f, 1.0f, 0.0f));
+        addParam(floatParam("m_out_r", "Out R", 0.0f, 1.0f, 0.0f));
+        addParam(floatParam("m_gr",    "Comp GR", 0.0f, 1.0f, 0.0f));
         const std::vector<std::string> modules(kModuleNames, kModuleNames + kNumSlots);
-        addParam(display(choiceParam("slot1", "Slot 1", modules, 0)));
-        addParam(display(choiceParam("slot2", "Slot 2", modules, 1)));
-        addParam(display(choiceParam("slot3", "Slot 3", modules, 2)));
-        addParam(display(choiceParam("slot4", "Slot 4", modules, 3)));
-        addParam(display(choiceParam("slot5", "Slot 5", modules, 4)));
-        // Swap buttons: every change of value (either direction) is one swap, so the
-        // plugin never has to reset the button behind the host's back.
-        addParam(display(boolParam("swap12", "Swap 1-2", false)));
-        addParam(display(boolParam("swap23", "Swap 2-3", false)));
-        addParam(display(boolParam("swap34", "Swap 3-4", false)));
-        addParam(display(boolParam("swap45", "Swap 4-5", false)));
-        addParam(display(boolParam("modified", "Modified", false)));
-
-        // Probes ------------------------------------------------------------
-        addParam(logParam  ("probe_rate", "LFO Rate", 0.05f, 2.0f, 0.25f, "Hz", 2));
-        addParam(display(floatParam("probe_lfo", "Probe LFO", 0.0f, 1.0f, 0.5f)));
-        static const char* curveIds[kNumCurve]   = {"probe_c1", "probe_c2", "probe_c3", "probe_c4",
-                                                    "probe_c5", "probe_c6", "probe_c7", "probe_c8"};
-        static const char* curveNames[kNumCurve] = {"Curve 1", "Curve 2", "Curve 3", "Curve 4",
-                                                    "Curve 5", "Curve 6", "Curve 7", "Curve 8"};
-        for (int i = 0; i < kNumCurve; ++i)
-            addParam(display(floatParam(curveIds[i], curveNames[i], 0.0f, 1.0f, 0.5f)));
-        addParam(logParam  ("probe_x",   "XY Freq",  20.0f, 20000.0f, 1000.0f, "Hz", 0));
-        addParam(floatParam("probe_y",   "XY Gain", -18.0f, 18.0f,    0.0f,    "dB", 1));
-        addParam(floatParam("probe_num", "Numeric",   0.0f, 100.0f,   50.0f,   "",   1));
-        addParam(choiceParam("notify", "Notify", {"Off", "Audio thread", "Own thread"}, kNotifyThread));
-        addParam(display(floatParam("probe_lfo_b", "LFO B", 0.0f, 1.0f, 0.5f)));
+        addParam(choiceParam("slot1", "Slot 1", modules, 0));
+        addParam(choiceParam("slot2", "Slot 2", modules, 1));
+        addParam(choiceParam("slot3", "Slot 3", modules, 2));
+        addParam(choiceParam("slot4", "Slot 4", modules, 3));
+        addParam(choiceParam("slot5", "Slot 5", modules, 4));
+        addParam(boolParam("swap12", "Swap 1-2", false));
+        addParam(boolParam("swap23", "Swap 2-3", false));
+        addParam(boolParam("swap34", "Swap 3-4", false));
+        addParam(boolParam("swap45", "Swap 4-5", false));
+        addParam(boolParam("modified", "Modified", false));
 
         if (numParams() != kNumParams) mpc::log("DrumLab: parameter count mismatch (%d vs %d)", numParams(), kNumParams);
 
-        for (const MasterProgram& p : kPrograms)
-            addProgram(p.name, {p.out, p.in, p.mix, p.bypass});
-    }
-
-    void prepare(double sampleRate, int /*maxBlockSize*/) override
-    {
-        sampleRate_ = (float)sampleRate;
-        inGain_.setTime(15.0f, sampleRate);
-        outGain_.setTime(15.0f, sampleRate);
-        mix_.setTime(15.0f, sampleRate);
-        bypass_.setTime(10.0f, sampleRate);
-        reset();
-        if (!notifier_.joinable())   // UI thread; the notifier runs until the plugin is closed
-            notifier_ = std::thread([this] { notifierLoop(); });
+        addPrograms();
     }
 
     ~DrumLab() override
@@ -199,40 +279,38 @@ public:
         if (notifier_.joinable()) notifier_.join();
     }
 
+    void prepare(double sampleRate, int /*maxBlockSize*/) override
+    {
+        sampleRate_ = (float)sampleRate;
+        inGain_.setTime(15.0f, sampleRate);
+        outGain_.setTime(15.0f, sampleRate);
+        mix_.setTime(15.0f, (float)sampleRate);
+        bypass_.setTime(10.0f, (float)sampleRate);
+        sat_.prepare(sampleRate_);
+        comp_.prepare(sampleRate_);
+        eq_.prepare(sampleRate_);
+        reset();
+        if (!notifier_.joinable())   // UI thread; runs until the plugin is closed
+            notifier_ = std::thread([this] { notifierLoop(); });
+    }
+
     void reset() override
     {
-        inGain_.snap(dbToGain(get(kInput)));
-        outGain_.snap(dbToGain(get(kOutput)));
+        inGain_.snap(dbToGainRounded(get(kInput)));
+        outGain_.snap(dbToGainRounded(get(kOutput)));
         mix_.snap(get(kMix) * 0.01f);
         bypass_.snap(getBool(kBypass) ? 1.0f : 0.0f);
         for (PeakMeter& m : meters_) m = PeakMeter();
-        // A state load staged a new module order on the UI thread; take it over here.
-        const uint32_t staged = stagedOrder_.exchange(kNoStagedOrder);
-        if (staged != kNoStagedOrder) order_.store(staged);
-        // Swap buttons are edge-triggered: remember where they are now, so a restored
-        // button value is never mistaken for a tap.
+        for (dl::ShortDelay& d : dryDelay_) { d.delay = kLatency; d.reset(); }
+        sat_.snapTo(satParams());
+        comp_.snapTo(compParams());
+        eq_.snapTo(eqParams());
+        // Momentary buttons are edge-triggered: remember where they are, so restored values are not taps.
         for (int k = 0; k < kNumSlots - 1; ++k) lastSwap_[k] = getBool(kSwap12 + k);
+        for (int k = 0; k < kNumBandResets; ++k) lastReset_[k] = getBool(kBandResets[k].button);
+        pendingSwaps_ = pendingResets_ = 0;
         mirrorOrder();
-        blipLeft_ = 0;
-        notifyCountdown_ = 0.0f;
-        for (auto& v : lastSent_) v.store(-1.0f);   // push everything on the next notify tick
-    }
-
-    // Module order is real state, saved with the project beside the parameters:
-    // [version byte = 1][order, 4 bytes little endian].
-    void saveExtraState(std::vector<uint8_t>& out) override
-    {
-        const uint32_t o = order_.load();
-        out.push_back(1);
-        for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(o >> (8 * b)));
-    }
-
-    void loadExtraState(const uint8_t* data, size_t size) override
-    {
-        if (data == nullptr || size < 5 || data[0] != 1) return;   // unknown or old layout: keep the current order
-        uint32_t o = 0;
-        for (int b = 0; b < 4; ++b) o |= (uint32_t)data[1 + b] << (8 * b);
-        stagedOrder_.store(isValidOrder(o) ? o : kDefaultOrder);
+        for (auto& v : lastSent_) v.store(-1.0f);   // report every display value again
     }
 
     void process(mpc::ProcessContext& ctx) override
@@ -240,98 +318,105 @@ public:
         const int n = ctx.numFrames;
         if (ctx.numOutputs < 2 || ctx.numInputs < 2 || ctx.inputs == nullptr) return;
 
-        handleSwapButtons();
+        handleButtons();
         mirrorOrder();
 
-        inGain_.setTarget(dbToGain(get(kInput)));
-        outGain_.setTarget(dbToGain(get(kOutput)));
-        mix_.setTarget(get(kMix) * 0.01f);
-        bypass_.setTarget(getBool(kBypass) ? 1.0f : 0.0f);
+        inGain_.setTarget(dbToGainRounded(get(kInput)));
+        outGain_.setTarget(dbToGainRounded(get(kOutput)));
+        mix_.target = get(kMix) * 0.01f;
+        bypass_.target = getBool(kBypass) ? 1.0f : 0.0f;
+        sat_.set(satParams());
+        comp_.set(compParams());
+        eq_.set(eqParams());
+
+        int perm[kNumSlots];
+        decodeOrder(getInt(kOrder), perm);
 
         float peakIn[2] = {0.0f, 0.0f}, peakOut[2] = {0.0f, 0.0f};
-
-        for (int i = 0; i < n; ++i)
+        float maxGr = 0.0f;
+        for (int i0 = 0; i0 < n; i0 += kMaxChunk)
         {
-            const float inG = inGain_.process();
-            const float outG = outGain_.process();
-            const float mix = mix_.process();
-            const float byp = bypass_.process();
-
-            for (int ch = 0; ch < 2; ++ch)
+            const int m = (n - i0) < kMaxChunk ? (n - i0) : kMaxChunk;
+            const float* inL = ctx.inputs[0] + i0;
+            const float* inR = ctx.inputs[1] + i0;
+            // Wet path into scratch, with input gain; dry path delayed by the plugin latency.
+            for (int i = 0; i < m; ++i)
             {
-                const float dry = ctx.inputs[ch][i];       // read before writing (in-place buffers)
-                peakIn[ch] = std::fmax(peakIn[ch], std::fabs(dry));
-
-                const float wet = dry * inG;               // the module chain will go here (M2+)
-                const float mixed = dry + (wet - dry) * mix;
-                const float active = mixed * outG;
-                const float out = active + (dry - active) * byp;   // bypass = untouched input
-
-                ctx.outputs[ch][i] = out;
-                peakOut[ch] = std::fmax(peakOut[ch], std::fabs(out));
+                const float l = inL[i], r = inR[i];          // read before any write (in-place buffers)
+                peakIn[0] = std::fmax(peakIn[0], std::fabs(l));
+                peakIn[1] = std::fmax(peakIn[1], std::fabs(r));
+                const float g = inGain_.process();
+                wetL_[i] = l * g; wetR_[i] = r * g;
+                dryL_[i] = dryDelay_[0].process(l);
+                dryR_[i] = dryDelay_[1].process(r);
             }
-
-            // Probe only: a short quiet beep confirms by ear that a swap tap reached
-            // the plugin, independently of whether the screen redraws.
-            if (blipLeft_ > 0)
+            for (int s = 0; s < kNumSlots; ++s)
             {
-                // Beeps of 60 ms with 90 ms gaps; blipLeft_ counts down the whole pattern.
-                const int pos = blipLength_ - blipLeft_;
-                const int seg = pos % blipPeriod_;
-                if (seg < blipOn_)
+                switch (perm[s])
                 {
-                    const float env = 1.0f - (float)seg / (float)blipOn_;
-                    const float b = 0.1f * env * blipSin_;
-                    ctx.outputs[0][i] += b;
-                    ctx.outputs[1][i] += b;
+                    case kSat:  sat_.process(wetL_, wetR_, m); break;
+                    case kComp: comp_.process(wetL_, wetR_, m); if (comp_.lastGrDb() > maxGr) maxGr = comp_.lastGrDb(); break;
+                    case kEq:   eq_.process(wetL_, wetR_, m); break;
+                    default: break;                               // DUST, LO-FI: Milestone 3
                 }
-                blipSin_ += blipW_ * blipCos_;     // cheap rotating oscillator, no sin() per sample
-                blipCos_ -= blipW_ * blipSin_;
-                --blipLeft_;
+            }
+            float* outL = ctx.outputs[0] + i0;
+            float* outR = ctx.outputs[1] + i0;
+            for (int i = 0; i < m; ++i)
+            {
+                const float outG = outGain_.process();
+                const float mix = mix_.next();
+                const float byp = bypass_.next();
+                const float dl = dryL_[i], dr = dryR_[i];
+                const float al = (dl + (wetL_[i] - dl) * mix) * outG;
+                const float ar = (dr + (wetR_[i] - dr) * mix) * outG;
+                const float yl = al + (dl - al) * byp;            // bypass = the (latency-aligned) input
+                const float yr = ar + (dr - ar) * byp;
+                outL[i] = yl; outR[i] = yr;
+                peakOut[0] = std::fmax(peakOut[0], std::fabs(yl));
+                peakOut[1] = std::fmax(peakOut[1], std::fabs(yr));
             }
         }
 
-        // Display parameters: plain atomic stores, once per block.
         meters_[0].update(peakIn[0], n, sampleRate_);
         meters_[1].update(peakIn[1], n, sampleRate_);
         meters_[2].update(peakOut[0], n, sampleRate_);
         meters_[3].update(peakOut[1], n, sampleRate_);
-        setDisplay(kMeterInL, meters_[0].normalised());
-        setDisplay(kMeterInR, meters_[1].normalised());
-        setDisplay(kMeterOutL, meters_[2].normalised());
-        setDisplay(kMeterOutR, meters_[3].normalised());
-
-        lfoPhase_ += get(kProbeRate) * (float)n / sampleRate_;
-        lfoPhase_ -= std::floor(lfoPhase_);
-        // One sin per block for the LFO, eight for the curve: negligible cost.
-        setDisplay(kProbeLfo, 0.5f + 0.5f * std::sin(kTwoPi * lfoPhase_));
-        for (int c = 0; c < kNumCurve; ++c)
-            setDisplay(kCurve1 + c, 0.5f + 0.4f * std::sin(kTwoPi * lfoPhase_ + 0.8f * (float)c));
-        setDisplay(kProbeLfoB, getNormalised(kProbeLfo));
-
-        setDisplay(kModified, isModified() ? 1.0f : 0.0f);
-
-        notifyScreen(n);
+        for (int k = 0; k < 4; ++k) setNormalised(kMeterInL + k, meters_[k].normalised());
+        // GR meter: instant attack, ~30 dB/s fall so short reductions stay readable.
+        grShown_ = maxGr > grShown_ ? maxGr : std::fmax(maxGr, grShown_ - 30.0f * (float)n / sampleRate_);
+        setNormalised(kGr, grShown_ / kGrRangeDb);
+        setNormalised(kModified, isModified() ? 1.0f : 0.0f);
     }
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        char buf[32];
         if (index >= kMeterInL && index <= kMeterOutR)
         {
             const float db = kMeterFloorDb + plain * -kMeterFloorDb;
-            char buf[16];
             if (db <= kMeterFloorDb + 0.05f) std::snprintf(buf, sizeof buf, "-inf");
             else std::snprintf(buf, sizeof buf, "%.1f dB", db);
-            out = buf;
-            return true;
+            out = buf; return true;
         }
-        // The MPC shows value text without the unit label, so put the unit in the text ("0.0 dB", "100 %").
-        const mpc::Param& p = param(index);
-        if (!p.unit.empty())
+        if (index == kGr) { std::snprintf(buf, sizeof buf, "%.1f dB", plain * kGrRangeDb); out = buf; return true; }
+        if (index == kOrder)
         {
-            out = p.display(plain) + " " + p.unit;
+            int perm[kNumSlots]; decodeOrder((int)std::lround(plain), perm);
+            out.clear();
+            for (int s = 0; s < kNumSlots; ++s) { if (s) out += "-"; out += kModuleShort[perm[s]]; }
             return true;
         }
+        if (index == kCompRatio) { std::snprintf(buf, sizeof buf, "%.1f:1", plain); out = buf; return true; }
+        const mpc::Param& p = param(index);
+        if (p.unit == "Hz")
+        {
+            if (plain >= 1000.0f) std::snprintf(buf, sizeof buf, "%.2f kHz", plain * 0.001f);
+            else std::snprintf(buf, sizeof buf, "%.0f Hz", plain);
+            out = buf; return true;
+        }
+        // The MPC shows value text without the unit label, so put the unit in the text.
+        if (!p.unit.empty()) { out = p.display(plain) + " " + p.unit; return true; }
         return false;
     }
 
@@ -339,113 +424,195 @@ private:
     static mpc::PluginInfo makeInfo()
     {
         mpc::PluginInfo info;
-        info.name         = "Drum Lab";
-        info.vendor       = "dBerg Beats";   // must match plugin.json "manufacturer"
-        info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version      = 1000;
-        info.isInstrument = false;
-        info.numInputs    = 2;
-        info.numOutputs   = 2;
-        info.tailSamples  = 1;   // no tail in M1
+        info.name           = "Drum Lab";
+        info.vendor         = "dBerg Beats";   // must match plugin.json "manufacturer"
+        info.uniqueId       = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
+        info.version        = 1000;
+        info.isInstrument   = false;
+        info.numInputs      = 2;
+        info.numOutputs     = 2;
+        info.latencySamples = kLatency;
+        info.tailSamples    = 1;
         return info;
     }
 
     static constexpr char kUid[5] = "DJe7";
 
-    // Display parameters (written by the plugin) MUST stay automatable: the MPC ignores
-    // audioMasterAutomate for parameters that are not, so they would never redraw.
-    // The cost is that they are offered in automation lanes.
-    static mpc::Param display(mpc::Param p) { return p; }
-
-    void setDisplay(int index, float normalised) { setNormalised(index, normalised); }
-
-    // ----- module order ----------------------------------------------------
-    // The order is packed 3 bits per slot into one atomic word, so the UI thread
-    // (state save) and the audio thread (swaps) never see a half-written order.
-    static int moduleAt(uint32_t order, int slot) { return (int)((order >> (3 * slot)) & 7u); }
-    static uint32_t withModule(uint32_t order, int slot, int module)
+    // ----- parameter -> module settings ---------------------------------------------------------
+    dl::SatStageParams stage(int on, int type, int drive, int tone, int trim, int mix, float amount) const
     {
-        return (order & ~(7u << (3 * slot))) | ((uint32_t)module << (3 * slot));
+        dl::SatStageParams s;
+        s.on = getBool(on);
+        s.type = getInt(type);
+        const float d = get(drive);
+        // Amount macro: 0 % = no drive, 50 % = as set, 100 % = +12 dB.
+        s.driveDb = amount < 0.5f ? d * (amount / 0.5f) : d + (amount - 0.5f) * 24.0f;
+        s.tone = get(tone) * 0.01f;
+        s.trimDb = get(trim);
+        s.mix = get(mix) * 0.01f;
+        return s;
     }
-    static bool isValidOrder(uint32_t o)
+    dl::SatParams satParams() const
     {
-        if (o >> (3 * kNumSlots)) return false;
-        bool seen[kNumSlots] = {false, false, false, false, false};
-        for (int s = 0; s < kNumSlots; ++s)
+        dl::SatParams p;
+        const float amount = get(kSatAmount) * 0.01f;
+        p.on = getBool(kSatOn);
+        p.parallel = getInt(kSatRoute) == 1;
+        p.oversample = getInt(kSatOs) == 1;
+        p.balance = get(kSatBalance) * 0.01f;
+        p.mix = get(kSatMix) * 0.01f;
+        p.a = stage(kSatAOn, kSatAType, kSatADrive, kSatATone, kSatATrim, kSatAMix, amount);
+        p.b = stage(kSatBOn, kSatBType, kSatBDrive, kSatBTone, kSatBTrim, kSatBMix, amount);
+        return p;
+    }
+    dl::CompParams compParams() const
+    {
+        dl::CompParams p;
+        p.on = getBool(kCompOn);
+        p.amount = get(kCompAmount) * 0.01f;
+        p.mode = getInt(kCompMode);
+        p.analog = getInt(kCompChar) == 1;
+        p.threshDb = get(kCompThresh);
+        p.ratio = get(kCompRatio);
+        p.attackMs = get(kCompAttack);
+        p.releaseMs = get(kCompRelease);
+        p.autoRelease = getBool(kCompAutoRel);
+        p.kneeDb = get(kCompKnee);
+        p.makeupDb = get(kCompMakeup);
+        p.autoMakeup = getBool(kCompAutoMk);
+        p.scHpfHz = get(kCompScHpf);
+        p.link = get(kCompLink) * 0.01f;
+        p.mix = get(kCompMix) * 0.01f;
+        return p;
+    }
+    dl::EqParams eqParams() const
+    {
+        static const int kSections[3] = {1, 2, 4};
+        dl::EqParams p;
+        p.on = getBool(kEqOn);
+        p.depth = get(kEqDepth) * 0.01f;
+        auto& b = p.band;
+        b[dl::kHP] = {getBool(kHpOn), dl::kShapeHP, get(kHpFreq), 0.0f, get(kHpQ), kSections[getInt(kHpSlope)]};
+        b[dl::kLow] = {getBool(kLoOn), getInt(kLoType) == 0 ? dl::kShapeLowShelf : dl::kShapeBell, get(kLoFreq), get(kLoGain), get(kLoQ), 1};
+        b[dl::kLowMid] = {getBool(kLmOn), dl::kShapeBell, get(kLmFreq), get(kLmGain), get(kLmQ), 1};
+        b[dl::kHighMid] = {getBool(kHmOn), dl::kShapeBell, get(kHmFreq), get(kHmGain), get(kHmQ), 1};
+        b[dl::kHigh] = {getBool(kHiOn), getInt(kHiType) == 0 ? dl::kShapeHighShelf : dl::kShapeBell, get(kHiFreq), get(kHiGain), get(kHiQ), 1};
+        b[dl::kLP] = {getBool(kLpOn), dl::kShapeLP, get(kLpFreq), 0.0f, get(kLpQ), kSections[getInt(kLpSlope)]};
+        return p;
+    }
+
+    // ----- programs ------------------------------------------------------------------------------
+    // Built from the defaults plus a few overrides by id, so a program never depends on index
+    // arithmetic. Milestone 6 brings the full factory library; these are for testing M2.
+    void addPrograms()
+    {
+        struct Def { const char* name; std::map<std::string, float> set; };
+        const Def defs[] = {
+            {"Init", {}},
+            {"Clean Drum Glue", {{"comp_on", 1}, {"comp_mode", 0}, {"comp_thresh", -18}, {"comp_ratio", 2}, {"comp_attack", 30},
+                                 {"comp_release", 120}, {"comp_autorel", 1}, {"comp_automk", 1}, {"comp_schpf", 90}}},
+            {"Parallel Smash", {{"comp_on", 1}, {"comp_mode", 2}, {"comp_thresh", -30}, {"comp_ratio", 10}, {"comp_attack", 2},
+                                {"comp_release", 80}, {"comp_automk", 1}, {"comp_mix", 40}, {"comp_char", 1}}},
+            {"Tape Warmth", {{"sat_on", 1}, {"sat_a_type", 0}, {"sat_a_drive", 9}, {"sat_a_tone", -20}, {"eq_on", 1},
+                             {"lo_gain", 1.5f}, {"hi_gain", -1.5f}, {"hp_on", 1}, {"hp_freq", 28}}},
+        };
+        for (const Def& d : defs)
         {
-            const int m = moduleAt(o, s);
-            if (m >= kNumSlots || seen[m]) return false;
-            seen[m] = true;
+            std::vector<float> v((size_t)kLastPresetParam + 1);
+            for (int i = 0; i <= kLastPresetParam; ++i)
+            {
+                const mpc::Param& p = param(i);
+                auto it = d.set.find(p.id);
+                v[(size_t)i] = it != d.set.end() ? it->second : p.def;
+            }
+            programValues_.push_back(v);
+            addProgram(d.name, v);
         }
-        return true;
     }
 
-    // A tap on a swap button flips it (Off->On or On->Off). Any flip is one swap.
-    // M1 reset the button to 0 itself, but the MPC never saw that reset, so its
-    // copy of the button stayed On and the next tap only turned it Off again.
-    bool handleSwapButtons()
+    bool isModified() const
     {
-        bool any = false;
+        const int pr = currentProgram();
+        if (pr < 0 || pr >= (int)programValues_.size()) return false;
+        const std::vector<float>& v = programValues_[(size_t)pr];
+        for (int i = 0; i <= kLastPresetParam; ++i)
+        {
+            if (isMomentary(i)) continue;
+            const mpc::Param& p = param(i);
+            const float tol = 0.001f * (p.max - p.min);
+            if (std::fabs(get(i) - v[(size_t)i]) > (tol > 0.0f ? tol : 0.001f)) return true;
+        }
+        return false;
+    }
+
+    // ----- swap and reset buttons ----------------------------------------------------------------
+    // A tap flips the button; any flip is one action. The action runs one block later, so a flip
+    // caused by a preset or project load (which resets the edge detector in reset()) is never acted on.
+    void handleButtons()
+    {
+        for (int k = 0; k < kNumSlots - 1; ++k)
+            if (pendingSwaps_ & (1u << k))
+            {
+                int perm[kNumSlots];
+                decodeOrder(getInt(kOrder), perm);
+                const int t = perm[k]; perm[k] = perm[k + 1]; perm[k + 1] = t;
+                set(kOrder, (float)encodeOrder(perm));
+                markDirty(kOrder);
+                // M4: the chain will fade out, swap and fade in here (~10 ms).
+            }
+        for (int k = 0; k < kNumBandResets; ++k)
+            if (pendingResets_ & (1u << k))
+            {
+                const BandReset& r = kBandResets[k];
+                for (int i = r.first; i <= r.last; ++i) { set(i, param(i).def); markDirty(i); }
+            }
+        pendingSwaps_ = pendingResets_ = 0;
         for (int k = 0; k < kNumSlots - 1; ++k)
         {
             const bool now = getBool(kSwap12 + k);
-            if (now == lastSwap_[k]) continue;
-            lastSwap_[k] = now;
-            uint32_t o = order_.load();
-            const int a = moduleAt(o, k), b = moduleAt(o, k + 1);
-            o = withModule(withModule(o, k, b), k + 1, a);
-            order_.store(o);
-            any = true;
-            // M4: the module chain will fade out, swap and fade in here (~10 ms).
+            if (now != lastSwap_[k]) { lastSwap_[k] = now; pendingSwaps_ |= 1u << k; }
         }
-        if (any) { startBlip(880.0f, 1); swapPending_.store(true); }   // the beep is a probe aid
-        return any;
+        for (int k = 0; k < kNumBandResets; ++k)
+        {
+            const bool now = getBool(kBandResets[k].button);
+            if (now != lastReset_[k]) { lastReset_[k] = now; pendingResets_ |= 1u << k; }
+        }
     }
 
-    // count beeps of 60 ms, 90 ms apart.
-    void startBlip(float hz, int count)
+    void mirrorOrder()
     {
-        blipOn_ = (int)(0.06f * sampleRate_);
-        blipPeriod_ = (int)(0.15f * sampleRate_);
-        blipLength_ = blipPeriod_ * (count - 1) + blipOn_;
-        blipLeft_ = blipLength_;
-        blipW_ = kTwoPi * hz / sampleRate_;
-        blipSin_ = 0.0f;
-        blipCos_ = 1.0f;
+        int perm[kNumSlots];
+        decodeOrder(getInt(kOrder), perm);
+        for (int s = 0; s < kNumSlots; ++s) set(kSlot1 + s, (float)perm[s]);
     }
 
-    // ----- screen notification ------------------------------------------
-    // Display parameters the screen shows; these are what the MPC must redraw.
-    static constexpr int kNotifyList[] = {kMeterInL, kMeterInR, kMeterOutL, kMeterOutR,
-                                          kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kModified,
-                                          kProbeLfo, kProbeLfoB,
-                                          kCurve1, kCurve2, kCurve3, kCurve4, kCurve5, kCurve6, kCurve7, kCurve8};
+    // ----- screen notification ----------------------------------------------------------------
+    static constexpr int kNotifyList[] = {kMeterInL, kMeterInR, kMeterOutL, kMeterOutR, kGr,
+                                          kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kModified};
     static constexpr int kNumNotify = (int)(sizeof(kNotifyList) / sizeof(kNotifyList[0]));
 
-    // Tells the host about every display value that moved since the last call. Runs
-    // on the audio thread or on the notifier thread, depending on Notify (never both).
+    void markDirty(int i) { dirty_[i >> 5].fetch_or(1u << (i & 31), std::memory_order_relaxed); }
+
     void sendChangedValues()
     {
         for (int j = 0; j < kNumNotify; ++j)
         {
             const int p = kNotifyList[j];
             const float v = getNormalised(p);
-            if (std::fabs(v - lastSent_[j].load(std::memory_order_relaxed)) < 1.0e-4f) continue;   // only values that moved
+            if (std::fabs(v - lastSent_[j].load(std::memory_order_relaxed)) < 1.0e-4f) continue;
             lastSent_[j].store(v, std::memory_order_relaxed);
             notifyHostParameterChanged(p);
         }
-        // Module names are text: also ask the MPC to re-read texts, but only after a swap (rare;
-        // the MPC rebuilds the page on every UpdateDisplay).
-        if (swapPending_.exchange(false)) requestDisplayUpdate();
-    }
-
-    void notifyScreen(int frames)
-    {
-        if (getInt(kNotify) != kNotifyAudio) return;
-        notifyCountdown_ -= (float)frames / sampleRate_;
-        if (notifyCountdown_ > 0.0f) return;
-        notifyCountdown_ = 1.0f / kNotifyRateHz;
-        sendChangedValues();
+        for (int w = 0; w < 3; ++w)
+        {
+            uint32_t bits = dirty_[w].exchange(0, std::memory_order_relaxed);
+            while (bits)
+            {
+                const int b = __builtin_ctz(bits);
+                bits &= bits - 1;
+                notifyHostParameterChanged(w * 32 + b);
+            }
+        }
     }
 
     void notifierLoop()
@@ -454,44 +621,32 @@ private:
         while (!stopNotifier_.load())
         {
             std::this_thread::sleep_for(period);
-            if (getInt(kNotify) == kNotifyThread) sendChangedValues();
+            if (!stopNotifier_.load()) sendChangedValues();
         }
     }
 
-    // The slot parameters only mirror the order for the screen; they are never read back.
-    void mirrorOrder()
-    {
-        const uint32_t o = order_.load();
-        for (int s = 0; s < kNumSlots; ++s) set(kSlot1 + s, (float)moduleAt(o, s));
-    }
+    // ----- state ----------------------------------------------------------------------------------
+    mpc::dsp::Smoother inGain_, outGain_;
+    dl::Fade mix_, bypass_;   // linear ramps reach their target exactly (bit-exact bypass)
+    dl::SatModule sat_;
+    dl::CompModule comp_;
+    dl::EqModule eq_;
+    dl::ShortDelay dryDelay_[2];
+    float wetL_[kMaxChunk], wetR_[kMaxChunk], dryL_[kMaxChunk], dryR_[kMaxChunk];
 
-    bool isModified() const
-    {
-        const int p = currentProgram();
-        if (p < 0 || p >= kNumPrograms) return false;
-        const MasterProgram& pr = kPrograms[p];
-        return std::fabs(get(kOutput) - pr.out) > 0.05f || std::fabs(get(kInput) - pr.in) > 0.05f
-            || std::fabs(get(kMix) - pr.mix) > 0.5f || getBool(kBypass) != (pr.bypass >= 0.5f);
-    }
-
-    mpc::dsp::Smoother inGain_, outGain_, mix_, bypass_;
-    static constexpr uint32_t kDefaultOrder = (0u) | (1u << 3) | (2u << 6) | (3u << 9) | (4u << 12);
-    static constexpr uint32_t kNoStagedOrder = 0xFFFFFFFFu;
-    std::atomic<uint32_t> order_{kDefaultOrder};
-    std::atomic<uint32_t> stagedOrder_{kNoStagedOrder};
-
-    bool lastSwap_[kNumSlots - 1] = {false, false, false, false};
-    int blipLeft_ = 0, blipLength_ = 1, blipOn_ = 1, blipPeriod_ = 1;
-    float blipW_ = 0.0f, blipSin_ = 0.0f, blipCos_ = 1.0f;
-    float notifyCountdown_ = 0.0f;
-    std::atomic<float> lastSent_[kNumNotify];
-    std::atomic<bool> swapPending_{false};
-    std::atomic<bool> stopNotifier_{false};
-    std::thread notifier_;
+    std::vector<std::vector<float>> programValues_;
+    bool lastSwap_[kNumSlots - 1] = {};
+    bool lastReset_[kNumBandResets] = {};
+    uint32_t pendingSwaps_ = 0, pendingResets_ = 0;
 
     PeakMeter meters_[4];
-    float lfoPhase_ = 0.0f;
+    float grShown_ = 0.0f;
     float sampleRate_ = 44100.0f;
+
+    std::atomic<float> lastSent_[kNumNotify];
+    std::atomic<uint32_t> dirty_[3] = {};
+    std::atomic<bool> stopNotifier_{false};
+    std::thread notifier_;
 };
 
 MPC_PLUGIN_ENTRY(DrumLab)

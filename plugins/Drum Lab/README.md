@@ -2,165 +2,88 @@
 
 A drum-bus processor for Akai MPC standalone hardware, by dBerg Beats: Dust, Lo-Fi,
 Saturation, Compression and a six-band EQ in a reorderable chain, followed by a Stereo
-section, auto gain matching and master controls. The full specification and the feasibility
-report are in [`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md).
+section, auto gain matching and master controls. The plan and status are in
+[`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md); the permanent parameter
+list is [`plans/drum-lab-params.md`](../../plans/drum-lab-params.md).
 
-**Current state: Milestone 1d, the live display probe build (passed on a Live II).** It does not process the sound yet.
-It is a clean stereo pass-through with master controls and metering, plus a PROBE page that
-tests, on a real MPC, the screen features the full design depends on.
+**Current state: Milestone 2, core DSP.** Saturation, Compression and the six-band EQ work and
+are tested numerically. Dust and Lo-Fi are empty slots in the chain until Milestone 3. The screen
+is a working test UI; the designed UI (module panels, EQ graph, analyzer) is Milestone 5.
 
 Requirements: MPC OS 3.10.1 or later, with **Preferences → Enhancements (Beta) → Enable
 Enhancements** and **External Plugin Support** both switched on.
 
-## Hardware results so far
+## What works
 
-**Milestone 1 (MPC Live II, 2026-11-14).** Passed: loads and passes audio unchanged (1),
-bypass is click-free (4), Q-Links (7), the XY pad (10), the numeric keypad (11), automation
-lists only the right parameters (12), CPU with and without Drum Lab is about the same (13).
-Failed: every value the plugin writes by itself stayed frozen on screen: the level meters (2),
-the Modified lamp (3), the probe meter, plot and curve dots (8, 9) and the module names (5, 6).
+| Part | Status |
+|---|---|
+| Master | Output, Input, Mix, Bypass, all click-free. Latency is a constant 15 samples (0.34 ms), reported to the MPC; the dry path is delayed to match, so Mix and Bypass never comb-filter |
+| Chain order | Any order of the 5 modules, saved as the `Chain Order` parameter (in presets and projects). Swap buttons or the Chain Order knob change it. Switching order during playback is not crossfaded yet (Milestone 4) |
+| Saturation | Stages A and B, 6 curves each (Tape, Console, Sampler, Tube, Transistor, Clip), Drive, Tone, Trim, per-stage on and mix, Serial or Parallel with A/B Balance, Amount macro, module mix, 2× oversampling (switchable) |
+| Compression | Glue / Punch / Smash with different detectors and release behaviour, Clean / Analog, threshold, ratio, attack, release, auto release, knee, makeup, auto makeup, sidechain HPF, stereo link, mix, Amount macro, live GR meter |
+| EQ | HP (12/24/48 dB/oct), Low (shelf/bell), Low Mid, High Mid, High (shelf/bell), LP (12/24/48), each band on/off, EQ Depth 0–200 %, band Reset (from the plugin; not on screen yet) |
+| Live display | In/out meters, GR meter, chain names, Modified lamp, all updating live |
+| Presets | `Init`, `Clean Drum Glue`, `Parallel Smash`, `Tape Warmth` (the 18-preset library is Milestone 6) |
 
-Why: M1 only stored those values inside the plugin. It never told the MPC they had changed,
-and the MPC turns out not to re-read them by itself. The swap buttons had a second problem:
-the plugin reset each button to Off behind the MPC's back, so the MPC still thought it was On
-and the next tap just turned it Off.
+Not implemented yet: Dust and Lo-Fi (M3); crossfaded reordering, Stereo, Auto Gain Match (M4);
+designed UI, EQ graph and analyzer (M5; the analyzer settings already exist as parameters);
+preset library and module presets (M6).
 
-**Milestone 1b** changes two things:
+Known limits, measured:
 
-- A **Notify** setting (PROBE page, bottom left, also on its Q-Link) tries the two standard ways
-  for a plugin to tell the host "this value changed": **Automate** (25 times a second, only for
-  values that moved), **Upd Display** (asks the MPC to re-read every value, 4 times a second) and
-  **Both**. It starts **Off**, so the plugin behaves like M1 until you change it.
-- Swap buttons now count **every** tap (the button flipping On or Off both mean "swap"), and each
-  swap plays a short quiet **beep**, so you can hear that the tap arrived even if the screen
-  does not change.
+- **Saturation loudness.** Each curve's output is scaled by a level table measured on a drum loop
+  peaking around -6 dBFS, so on that material a 0–24 dB drive sweep stays within 0.1 dB. Quieter
+  material is matched less well: on a loop 8 dB quieter, the worst case is +5.4 dB louder (Sampler,
+  24 dB drive). Auto Gain Match (M4) is the feature that matches loudness on any material.
+- **CPU.** With every module on (two saturation stages at 2× oversampling, compressor, six bands),
+  Drum Lab uses 1.3 % of real time on this Mac (0.9 % with oversampling off). The MPC Live II is
+  several times slower, so expect very roughly 6–13 % per instance. That needs measuring on the
+  device (checklist item 10). Oversampling Off is the main way to save CPU.
 
-**M1b results (MPC Live II, 2026-11-14).**
+## Hardware checklist for M2 (please run on the MPC Live II and report back)
 
-- All four swap buttons beep on every tap, so screen taps reach the plugin whether or not the
-  parameter is automatable.
-- **Notify = Automate, Upd Display and Both: nothing redraws.** Meters A and B, the wave, the
-  dots, the LEVEL meters, the Modified lamp and the module names all stay frozen on every
-  setting. Leaving the page and coming back doesn't update them either.
-- Every setting is stable: no stutter, freeze or CPU rise, and nothing gets recorded into
-  automation.
-- After a project save/reload there is no beep on load. The names still don't show the
-  swapped order.
+Install the new `build/dBerg Beats - VST - Drum Lab/` (replace the old folder; old projects that
+used the M1 probe builds will not restore their probe settings). Put Drum Lab on a drum track or
+your drum bus, play a beat, open the plugin. The pages are on the function keys: MAIN, SAT, COMP,
+EQ 1, EQ 2.
 
-**What other plugins do.** Shapey EQ ([3dthc/Shapey-MPC](https://github.com/3dthc/Shapey-MPC), MIT) shows
-a live 72-bar analyzer on the MPC. Its wrapper ([3dthc/mpc-vst-plugins](https://github.com/3dthc/mpc-vst-plugins),
-MIT) and its hardware notes show what M1/M1b got wrong:
+1. MAIN: the drums sound the same with Drum Lab inserted (everything starts off). The meters move.
+2. SAT: switch Sat On, raise A Drive, try each A Type. Do they sound clearly different? Any clicks
+   when switching types or turning Sat On/Off during playback?
+3. SAT: switch B On, try Routing Serial vs Parallel and A/B Balance. Does Parallel stay at a
+   similar loudness?
+4. COMP: Comp On, lower Threshold until the GR meter (COMP page bottom right, and MAIN) shows a few
+   dB. Try Glue, Punch and Smash: do they feel different (Punch keeps the kick's attack, Smash
+   squashes)? Try Analog.
+5. COMP: Comp Mix around 40 % with Smash: does it work as parallel compression?
+6. EQ 1 / EQ 2: EQ On, boost and cut each band. Do the knobs respond smoothly with no zipper noise?
+   Try HP and LP slopes and the Low/High Shelf ↔ Bell switches.
+7. MAIN: tap swap buttons. The names should swap and the sound should change (e.g. SAT before or
+   after COMP). Expect a tiny click when the order changes during playback (crossfading comes in M4).
+8. MAIN: Sat Amount, Comp Amount and EQ Depth on the right column: do they act as macros?
+9. Presets: pick `Parallel Smash` and `Tape Warmth`. Does the Modified lamp light when you change
+   something and go out when you re-pick the preset? Save the project, reload: same settings, same
+   order?
+10. CPU: note the CPU meter with Drum Lab on the track and everything switched on (Sat with both
+    stages, Comp, EQ), with Oversample 2× and with Off.
 
-1. The bars are **film-strip Knob widgets with no touch action**, not the `Meter` widget. Their
-   notes say the native `Meter` widget is broken on the device.
-2. Every parameter is **automatable**. Our meters, slot names, Modified lamp and curve dots were
-   all non-automatable, and the only automatable one (LFO B) was drawn with a `Meter`.
-3. The plugin calls `audioMasterAutomate` for each value that changed, about 10 times a second.
-   Their notes warn that doing this from the audio thread made a Live III's audio stall for about
-   20 ms every few seconds, so their fix sends it from a separate thread.
+## Milestone 1 findings (how live displays work on the MPC)
 
-**Milestone 1d** does exactly that: film-strip meters, lamp and dots, automatable display
-parameters, updates 15 times a second, sent from Drum Lab's own low-priority thread by default.
-(The M1c "editor" experiment was dropped and never went on the MPC.) The cost: the display
-parameters now appear in automation lists.
-
-**M1d results (MPC Live II, 2026-11-14): live displays work.**
-
-- MAIN: the LEVEL bars move with the drums (IN before Output, OUT after it, as designed), the
-  `in L` / `out L` numbers change, the Modified lamp lights and clears, and the module names swap
-  straight away.
-- PROBE: bar A (film strip), bar B (native Meter) and the curve dots all move. The **Plotter draws
-  nothing at all**, so it won't be used (a GR history would have to be film strips).
-- Own thread and Audio thread both move the bars with no stutter, crackle or CPU change. Own thread
-  stays the default (the safer one per the Shapey wrapper's Live III notes).
-- Nothing is recorded into automation on its own.
-
-So the key requirement is that **display parameters must be automatable and reported with
-audioMasterAutomate**. With that, even the native Meter redraws on a Live II. Value text also
-redrew here, but CTRL MixBus's notes say text relies on UpdateDisplay on other units, so live
-numbers in the final UI will still be digit film strips to be safe.
-
-## M1d hardware checklist (done; kept for reference)
-
-Replace the folder in `VST2 Plugins/` with the new `build/dBerg Beats - VST - Drum Lab/`, put
-Drum Lab on a drum track, play drums, open the plugin. Notify starts on **Own thread**.
-
-1. MAIN: do the LEVEL bars move with the drums? Do the `in L` / `out L` numbers change? (The numbers
-   staying frozen while the bars move is expected; see the note below the checklist.)
-2. MAIN: turn Output down. Does the MODIFIED lamp light? Pick the preset `Init`: does it go out?
-3. MAIN: tap a swap button (it beeps). Do the module names swap straight away?
-4. PROBE box 1: does bar **A** (film strip) move? Bar **B** (native Meter)? The wave?
-5. PROBE box 2: do the dots ripple?
-6. Any stutter, crackle, dropouts or lag while the bars move? Has the CPU meter gone up?
-7. Set Notify to **Audio thread** and repeat 1 and 6: any difference?
-8. Look at the automation parameter list: the meter, slot and LFO parameters are now offered. Is
-   anything recorded on its own while automation recording is armed?
-
-Note: CTRL MixBus ([tonyalonsotech/CTRL-MixBus](https://github.com/tonyalonsotech/CTRL-MixBus), AGPL, read for
-reference only, no code used) uses the same route and documents that plain value text only redraws on a full
-UpdateDisplay, which closes the MPC's PRESET popup if repeated. Its live dB numbers are therefore film strips of
-digits too. The final Drum Lab will do the same for any live number.
-
-## M1b hardware checklist (done; kept for reference)
-
-Install the folder `build/dBerg Beats - VST - Drum Lab/` into `VST2 Plugins/` on a drive
-(replace the old one), put Drum Lab on an insert of a track with drums playing, and open the
-plugin screen.
-
-**With Notify = Off** (the default)
-
-1. On MAIN, tap each of the four swap buttons (⇄) once. Do you hear a short beep each time?
-   Tell me for each button: 1-2, 2-3, 3-4, 4-5. (1-2 and 2-3 are set up differently from 3-4
-   and 4-5 on purpose.)
-
-**With Notify = Automate** (PROBE page, turn the bottom-left knob)
-
-2. PROBE box 1: do meter **A**, meter **B** and the wave trace move? (Tell me A and B separately.)
-3. PROBE box 2: do the dots ripple?
-4. MAIN: do the LEVEL meters move? Turn Output down: does the MODIFIED lamp light?
-5. MAIN: tap a swap button: do the module names change straight away?
-6. Any stutter, lag, audio dropouts or a frozen screen? Has the CPU meter gone up?
-7. Arm automation recording for a few seconds of playback, then look at the automation: did
-   anything get recorded that you didn't touch (meter or LFO lanes)?
-
-**With Notify = Upd Display**, then **Both**
-
-8. Repeat 2–6 for each setting.
-
-**Last**
-
-9. Set Notify to whichever setting worked best, swap a few modules, save the project, reload
-   it: are the module names in the swapped order? Is the beep gone after loading (no beep
-   unless you tap)?
-
-If the MPC freezes on any setting, restart it, and tell me which setting. That route is then
-ruled out. If nothing redraws on any setting, the final plugin gets a static UI (knobs and
-switches, no live meters or analyzer). The sound processing is unaffected either way.
-
-The M1 checklist and its results are in this file's git history (commit before M1b).
+The MPC only redraws a value the plugin changes by itself when the parameter is **automatable**
+and the plugin reports the change with **audioMasterAutomate**. Drum Lab does that from a small
+low-priority thread 15 times a second. Film-strip widgets, the native Meter and value text all
+redraw; the Plotter draws nothing. Found with three probe builds on a Live II (2026-11-14), after
+reading Shapey EQ's MIT-licensed wrapper (github.com/3dthc/mpc-vst-plugins) and its hardware notes.
+CTRL MixBus (AGPL, read for reference only, no code used) confirms the method and notes that live
+numbers are best drawn as digit film strips. The detailed probe history is in this file's git
+history.
 
 ## Parameters
 
-| # | Name | Range | Notes |
-|---|---|---|---|
-| 0 | Output | -24 … +12 dB | Final level. Parameter 0 is nudged by the MPC on load, so it is only a smoothed gain |
-| 1 | Input | -24 … +24 dB | Gain into the processing chain (not applied to the dry path) |
-| 2 | Mix | 0 … 100 % | Processed vs. dry |
-| 3 | Bypass | Off / On | Crossfaded |
-| 4–7 | In L/R, Out L/R | display | Peak meters, -60 … 0 dBFS, 20 dB/s release. Display parameters are automatable on purpose (the MPC ignores updates otherwise) |
-| 8–12 | Slot 1–5 | display | Module names in chain order (mirror of the saved order) |
-| 13–16 | Swap 1-2 … 4-5 | tap | Every tap flips the button; each flip swaps two neighbouring modules and beeps (probe) |
-| 17 | Modified | display | Lamp |
-| 18 | LFO Rate | 0.05 … 2 Hz | Probe only |
-| 19 | Probe LFO | display | Probe only |
-| 20–27 | Curve 1–8 | display | Probe only |
-| 28–29 | XY Freq, XY Gain | 20 Hz … 20 kHz, ±18 dB | Probe only (future EQ point dragging) |
-| 30 | Numeric | 0 … 100 | Probe only (passed on hardware; no longer on screen) |
-| 31 | Notify | Off / Audio thread / Own thread | How display values are pushed to the screen (default Own thread) |
-| 32 | LFO B | display | Probe only: same as Probe LFO, drawn with the native Meter for comparison |
-
-Parameters 4–32 will change before release. The master parameter ids (`out`, `in`, `mix`,
-`bypass`) and the plugin id `DJe7` are permanent.
+The full list with ranges and defaults is [`plans/drum-lab-params.md`](../../plans/drum-lab-params.md).
+Ids and order are permanent: new parameters are only ever appended. Parameter 0 (Output) is a
+smoothed gain, because the MPC nudges parameter 0 on every load. Display parameters (meters, GR,
+slot names, swap buttons, Modified) are automatable on purpose and are not stored in presets.
 
 ## Building and testing
 
@@ -169,23 +92,33 @@ python3 tools/build.py "plugins/Drum Lab" --target native     # needed once, for
 .sdk-tools/zigenv/bin/python3 "plugins/Drum Lab/skin_src/make_skin.py"   # after any UI change (needs Pillow, installed in that env)
 python3 tools/build.py "plugins/Drum Lab"                      # native + arm32 + arm64 + folder
 .sdk-tools/host_sim "plugins/Drum Lab/build/native/drum-lab.dylib" test --wav "plugins/Drum Lab/build/test.wav"
-bash "plugins/Drum Lab/tests/run_tests.sh"                     # Drum Lab's own behaviour tests
+bash "plugins/Drum Lab/tests/run_tests.sh"                     # Drum Lab's own DSP and behaviour tests (64 checks)
 .sdk-tools/zigenv/bin/python3 "plugins/Drum Lab/skin_src/preview_skin.py"  # approximate screen previews in build/skin-preview/
 ```
 
 `host_sim` reports one expected warning: the saved state contains live meter values, so two
 saves are never byte-identical.
 
+`tests/plugin_test.cpp` checks, with numbers: bit-exact pass-through and constant latency; EQ
+gain at chosen frequencies against the exact filter maths (within 0.1 dB); compressor gain
+reduction per mode, attack, release, auto makeup, stereo link, sidechain HPF and Analog THD;
+saturation harmonics per curve, aliasing with and without oversampling, loudness over the drive
+range, parallel gain and the Amount macro; click-free switching of every on/off and type/slope
+change; chain order, swaps, band reset, presets, Modified lamp, state save/reload; automatable
+display parameters; stability at extreme settings; and desktop CPU.
+
 ## Project layout
 
-- `src/DrumLab.cpp`: parameters, DSP, module-order state.
-- `skin_src/make_skin.py`: generates the hand-written touch UI in `skins/` (TUI.json,
-  Q-Links.json, PNG artwork). Do not edit `skins/` by hand; edit the generator.
+- `src/DrumLab.cpp`: parameters, chain, master section, presets, display notifier.
+- `src/dl_sat.h`, `src/dl_comp.h`, `src/dl_eq.h`: the three modules; `src/dl_util.h`: shared
+  building blocks (fast log/exp, fades, delay, tilt, DC blocker, 2× half-band oversampler).
+- `skin_src/make_skin.py`: generates the touch UI in `skins/`. Do not edit `skins/` by hand.
 - `skin_src/preview_skin.py`: desktop layout preview of the skin.
-- `tests/`: behaviour tests (pass-through, bypass, meters, swap, state save/reload, notify routes).
-- `build/`: build output, including the deployable `dBerg Beats - VST - Drum Lab` folder.
+- `tests/`: DSP and behaviour tests.
 
 ## Licence
 
-MIT, as the rest of this repository. Knob and toggle film strips come from the SDK UI kit
-(MIT). All other artwork is generated by `skin_src/make_skin.py`.
+MIT, as the rest of this repository. All DSP is original to this project, written from the RBJ
+Audio EQ Cookbook formulas (public) and standard textbook designs (half-band FIR, feed-forward
+log-domain compressor). Knob and toggle film strips come from the SDK UI kit (MIT); all other
+artwork is generated by `skin_src/make_skin.py`.
