@@ -69,7 +69,8 @@ parameters now appear in automation lists.
 Replace the folder in `VST2 Plugins/` with the new `build/dBerg Beats - VST - Drum Lab/`, put
 Drum Lab on a drum track, play drums, open the plugin. Notify starts on **Own thread**.
 
-1. MAIN: do the LEVEL bars move with the drums? Do the `in L` / `out L` numbers change?
+1. MAIN: do the LEVEL bars move with the drums? Do the `in L` / `out L` numbers change? (The numbers
+   staying frozen while the bars move is expected; see the note below the checklist.)
 2. MAIN: turn Output down. Does the MODIFIED lamp light? Pick the preset `Init`: does it go out?
 3. MAIN: tap a swap button (it beeps). Do the module names swap straight away?
 4. PROBE box 1: does bar **A** (film strip) move? Bar **B** (native Meter)? The wave?
@@ -78,6 +79,11 @@ Drum Lab on a drum track, play drums, open the plugin. Notify starts on **Own th
 7. Set Notify to **Audio thread** and repeat 1 and 6: any difference?
 8. Look at the automation parameter list: the meter, slot and LFO parameters are now offered. Is
    anything recorded on its own while automation recording is armed?
+
+Note: CTRL MixBus ([tonyalonsotech/CTRL-MixBus](https://github.com/tonyalonsotech/CTRL-MixBus), AGPL, read for
+reference only, no code used) uses the same route and documents that plain value text only redraws on a full
+UpdateDisplay, which closes the MPC's PRESET popup if repeated. Its live dB numbers are therefore film strips of
+digits too. The final Drum Lab will do the same for any live number.
 
 ## M1b hardware checklist (done; kept for reference)
 
