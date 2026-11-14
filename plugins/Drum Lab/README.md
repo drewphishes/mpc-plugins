@@ -35,6 +35,24 @@ and the next tap just turned it Off.
   swap plays a short quiet **beep**, so you can hear that the tap arrived even if the screen
   does not change.
 
+**M1b results (MPC Live II, 2026-11-14).**
+
+- All four swap buttons beep on every tap, so screen taps reach the plugin whether or not the
+  parameter is automatable.
+- **Notify = Automate, Upd Display and Both: nothing redraws.** Meters A and B, the wave, the
+  dots, the LEVEL meters, the Modified lamp and the module names all stay frozen on every
+  setting. Leaving the page and coming back doesn't update them either.
+- Every setting is stable: no stutter, freeze or CPU rise, and nothing gets recorded into
+  automation.
+- After a project save/reload there is no beep on load. The names still don't show the
+  swapped order.
+
+**Conclusion: on the MPC, the screen only shows values that the MPC itself set (touch,
+Q-Link, automation, preset, project load). A plugin cannot push live values to the screen
+through the supported route.** The final plugin therefore gets a static UI: no live meters,
+no GR meter, no spectrum analyzer, no EQ curve, no Modified lamp. Anything shown on screen
+must be a control the user sets.
+
 ## Hardware checklist for M1b (please run on the MPC Live II and report back)
 
 Install the folder `build/dBerg Beats - VST - Drum Lab/` into `VST2 Plugins/` on a drive
