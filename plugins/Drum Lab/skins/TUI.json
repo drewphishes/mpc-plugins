@@ -867,10 +867,8 @@
                 "key": "Parameter 31",
                 "value": [
                     "Off",
-                    "Automate",
-                    "Upd Display",
-                    "Both",
-                    "Gesture"
+                    "Audio thread",
+                    "Own thread"
                 ]
             }
         ],
@@ -989,7 +987,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "M1c editor probe"
+                                    "text": "M1d live display probe"
                                 }
                             },
                             "handle remapping": {
@@ -1190,19 +1188,15 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "In L",
-                                "type": "Meter",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 3,
-                                    "direction": "Up",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "meter_strip.png",
+                                    "numFrames": 41,
                                     "invert": false,
-                                    "inactiveImage": "meter_off.png",
-                                    "peakImage": "meter_on.png",
-                                    "rmsImage": "meter_rms.png",
-                                    "peakHandle": "Parameter 4",
-                                    "rmsHandle": "Parameter 4",
-                                    "peakHoldHandle": "Hold/Parameter 4",
-                                    "peakHoldSize": 4,
-                                    "peakHoldColour": "fff1e9d8"
+                                    "dragOrientation": "Vertical",
+                                    "handleName": "Parameter 4"
                                 }
                             },
                             "handle remapping": {
@@ -1215,7 +1209,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "366 76 26 300"
+                                "bounds": "366 76 26 290"
                             }
                         },
                         {
@@ -1223,19 +1217,15 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "In R",
-                                "type": "Meter",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 3,
-                                    "direction": "Up",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "meter_strip.png",
+                                    "numFrames": 41,
                                     "invert": false,
-                                    "inactiveImage": "meter_off.png",
-                                    "peakImage": "meter_on.png",
-                                    "rmsImage": "meter_rms.png",
-                                    "peakHandle": "Parameter 5",
-                                    "rmsHandle": "Parameter 5",
-                                    "peakHoldHandle": "Hold/Parameter 5",
-                                    "peakHoldSize": 4,
-                                    "peakHoldColour": "fff1e9d8"
+                                    "dragOrientation": "Vertical",
+                                    "handleName": "Parameter 5"
                                 }
                             },
                             "handle remapping": {
@@ -1248,7 +1238,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "402 76 26 300"
+                                "bounds": "402 76 26 290"
                             }
                         },
                         {
@@ -1256,19 +1246,15 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "Out L",
-                                "type": "Meter",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 3,
-                                    "direction": "Up",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "meter_strip.png",
+                                    "numFrames": 41,
                                     "invert": false,
-                                    "inactiveImage": "meter_off.png",
-                                    "peakImage": "meter_on.png",
-                                    "rmsImage": "meter_rms.png",
-                                    "peakHandle": "Parameter 6",
-                                    "rmsHandle": "Parameter 6",
-                                    "peakHoldHandle": "Hold/Parameter 6",
-                                    "peakHoldSize": 4,
-                                    "peakHoldColour": "fff1e9d8"
+                                    "dragOrientation": "Vertical",
+                                    "handleName": "Parameter 6"
                                 }
                             },
                             "handle remapping": {
@@ -1281,7 +1267,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "470 76 26 300"
+                                "bounds": "470 76 26 290"
                             }
                         },
                         {
@@ -1289,19 +1275,15 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "Out R",
-                                "type": "Meter",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 3,
-                                    "direction": "Up",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "meter_strip.png",
+                                    "numFrames": 41,
                                     "invert": false,
-                                    "inactiveImage": "meter_off.png",
-                                    "peakImage": "meter_on.png",
-                                    "rmsImage": "meter_rms.png",
-                                    "peakHandle": "Parameter 7",
-                                    "rmsHandle": "Parameter 7",
-                                    "peakHoldHandle": "Hold/Parameter 7",
-                                    "peakHoldSize": 4,
-                                    "peakHoldColour": "fff1e9d8"
+                                    "dragOrientation": "Vertical",
+                                    "handleName": "Parameter 7"
                                 }
                             },
                             "handle remapping": {
@@ -1314,7 +1296,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "506 76 26 300"
+                                "bounds": "506 76 26 290"
                             }
                         },
                         {
@@ -1574,13 +1556,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "modified",
-                                "type": "Indicator",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 1,
-                                    "onImage": "lamp_on.png",
-                                    "offImage": "lamp_off.png",
-                                    "indicatorId": 1,
-                                    "numIndicatorsInGroup": 2,
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "lamp_strip.png",
+                                    "numFrames": 2,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 17"
                                 }
                             },
@@ -2485,19 +2468,15 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "lfo meter",
-                                "type": "Meter",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 3,
-                                    "direction": "Up",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "meter_strip_s.png",
+                                    "numFrames": 41,
                                     "invert": false,
-                                    "inactiveImage": "meter_off.png",
-                                    "peakImage": "meter_on.png",
-                                    "rmsImage": "meter_rms.png",
-                                    "peakHandle": "Parameter 19",
-                                    "rmsHandle": "Parameter 19",
-                                    "peakHoldHandle": "Hold/Parameter 19",
-                                    "peakHoldSize": 4,
-                                    "peakHoldColour": "fff1e9d8"
+                                    "dragOrientation": "Vertical",
+                                    "handleName": "Parameter 19"
                                 }
                             },
                             "handle remapping": {
@@ -2724,15 +2703,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 1",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 20"
                                 }
                             },
@@ -2754,15 +2732,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 2",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 21"
                                 }
                             },
@@ -2784,15 +2761,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 3",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 22"
                                 }
                             },
@@ -2814,15 +2790,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 4",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 23"
                                 }
                             },
@@ -2844,15 +2819,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 5",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 24"
                                 }
                             },
@@ -2874,15 +2848,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 6",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 25"
                                 }
                             },
@@ -2904,15 +2877,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 7",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 26"
                                 }
                             },
@@ -2934,15 +2906,14 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "curve 8",
-                                "type": "Slider",
+                                "type": "Knob",
                                 "data": {
-                                    "version": 4,
-                                    "sliderType": "TrackAndThumb",
-                                    "direction": "Vertical",
-                                    "thumbImage": "dot.png",
-                                    "thumbTrackVisible": false,
-                                    "revealedImage": "",
-                                    "revealType": "Normal",
+                                    "version": 5,
+                                    "knobType": "FilmStrip",
+                                    "filmStrip": "dot_strip.png",
+                                    "numFrames": 31,
+                                    "invert": false,
+                                    "dragOrientation": "Vertical",
                                     "handleName": "Parameter 27"
                                 }
                             },
@@ -3235,7 +3206,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "4  NOTIFY (bottom left) picks how values are sent to the screen."
+                                    "text": "4  NOTIFY (bottom left): Own thread (default) / Audio thread / Off."
                                 }
                             },
                             "handle remapping": {
@@ -3273,7 +3244,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "Try each setting with audio playing; watch this page and MAIN."
+                                    "text": "A = film strip, B = native Meter, wave = Plotter, dots = film strips."
                                 }
                             },
                             "handle remapping": {

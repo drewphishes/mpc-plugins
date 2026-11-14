@@ -104,6 +104,41 @@ def make_art():
         d.rectangle([3, y, w - 4, y + 3], fill=rgba(AMBER_DIM))
     save(rms, "meter_rms.png")
 
+    # Film strips for plugin-driven displays. The MPC redraws a film-strip Knob when the plugin
+    # reports a change (audioMasterAutomate); frames are stacked top to bottom, frame 0 = value 0.
+    # Keep each strip under 12288 px tall.
+    def meter_strip(fname, mw, mh, frames):
+        strip = Image.new("RGBA", (mw, mh * frames), (0, 0, 0, 0))
+        segs = list(range(4, mh, 6))
+        for k in range(frames):
+            lit_from = mh - int(round(mh * k / (frames - 1)))     # pixels at or below this are lit
+            d = ImageDraw.Draw(strip)
+            oy = k * mh
+            d.rectangle([0, oy, mw - 1, oy + mh - 1], fill=rgba(PANEL))
+            for y in segs:
+                t = 1.0 - y / mh
+                if y >= lit_from:
+                    col = tuple(int(a[i] + (c[i] - a[i]) * max(0.0, t - 0.75) * 4) for i in range(3)) + (255,)
+                else:
+                    col = rgba(PANEL_EDGE)
+                d.rectangle([3, oy + y, mw - 4, oy + y + 3], fill=col)
+        save(strip, fname)
+    meter_strip("meter_strip.png", 26, 290, 41)
+    meter_strip("meter_strip_s.png", 26, 160, 41)
+
+    dots = Image.new("RGBA", (30, 150 * 31), (0, 0, 0, 0))
+    d = ImageDraw.Draw(dots)
+    for k in range(31):
+        y = k * 150 + int(round((1 - k / 30.0) * (150 - 18)))
+        d.ellipse([6, y + 2, 23, y + 17], fill=rgba(CREAM))
+    save(dots, "dot_strip.png")
+
+    lamp = Image.new("RGBA", (24, 48), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lamp)
+    d.ellipse([3, 3, 20, 20], fill=rgba(PANEL_EDGE))
+    d.ellipse([3, 27, 20, 44], fill=rgba(AMBER))
+    save(lamp, "lamp_strip.png")
+
     # Curve dot (slider thumb) and XY puck.
     dot = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
     ImageDraw.Draw(dot).ellipse([2, 2, 15, 15], fill=rgba(CREAM))
@@ -213,6 +248,13 @@ def curve_dot(name, handle, bounds):
     return entry(name, "Slider", data, bounds, "No", "Show", "Always")
 
 
+def strip(name, handle, bounds, image, frames):
+    """A display-only film strip (Knob widget, no actions) that follows a plugin-driven parameter."""
+    data = obj(("version", 5), ("knobType", "FilmStrip"), ("filmStrip", image), ("numFrames", frames),
+               ("invert", False), ("dragOrientation", "Vertical"), ("handleName", handle))
+    return entry(name, "Knob", data, bounds, "No", "Show", "Always")
+
+
 def indicator(name, handle, bounds):
     data = obj(("version", 1), ("onImage", "lamp_on.png"), ("offImage", "lamp_off.png"),
                ("indicatorId", 1), ("numIndicatorsInGroup", 2), ("handleName", handle))
@@ -259,7 +301,7 @@ def col0(i):
 def main_tab():
     c = [panel("left panel", "12 36 300 580"),
          text("title", "dBerg  DRUM LAB", "24 0 420 36", CREAM, 30, "Bold"),
-         text("subtitle", "M1c editor probe", "440 0 300 36", MUTED, 22),
+         text("subtitle", "M1d live display probe", "440 0 300 36", MUTED, 22),
          slot("Output", "knobUni", P("Output"), col0(0)),
          slot("Input", "knobBi", P("Input"), col0(1)),
          slot("Mix", "knobUni", P("Mix"), col0(2)),
@@ -270,7 +312,7 @@ def main_tab():
     c.append(text("meters", "LEVEL", "346 40 200 30", MUTED, 22, "SemiBold"))
     xs = [366, 402, 470, 506]
     for x, nm in zip(xs, ("In L", "In R", "Out L", "Out R")):
-        c.append(meter(nm, P(nm), "%d 76 26 300" % x))
+        c.append(strip(nm, P(nm), "%d 76 26 290" % x, "meter_strip.png", 41))
     c.append(text("in lbl", "IN", "360 380 70 30", MUTED, 22, just="horizontallyCentred verticallyCentred"))
     c.append(text("out lbl", "OUT", "464 380 70 30", MUTED, 22, just="horizontallyCentred verticallyCentred"))
     c.append(value_label("in val", P("In L"), "560 90 96 30", CREAM, 20))
@@ -280,7 +322,7 @@ def main_tab():
 
     # Modified lamp
     c.append(panel("status panel", "676 36 330 120"))
-    c.append(indicator("modified", P("Modified"), "694 64 24 24"))
+    c.append(strip("modified", P("Modified"), "694 64 24 24", "lamp_strip.png", 2))
     c.append(text("modified lbl", "MODIFIED", "728 58 240 36", CREAM, 24, "SemiBold"))
     c.append(text("modified hint", "lights when Output/Input/Mix/Bypass", "694 98 310 26", MUTED, 18))
     c.append(text("modified hint2", "differ from the selected preset", "694 120 310 26", MUTED, 18))
@@ -312,8 +354,8 @@ def probe_tab():
     # 1. Meter with peak hold, and a plotter, both driven by the probe LFO.
     c.append(panel("p1", "330 36 360 210"))
     c.append(text("p1 t", "1  METER + PLOT", "344 40 300 30", MUTED, 20, "SemiBold"))
-    c.append(meter("lfo meter", P("Probe LFO"), "346 76 26 160"))
-    c.append(meter("lfo meter b", P("LFO B"), "380 76 26 160"))
+    c.append(strip("lfo meter", P("Probe LFO"), "346 76 26 160", "meter_strip_s.png", 41))   # film strip
+    c.append(meter("lfo meter b", P("LFO B"), "380 76 26 160"))                               # native Meter, for comparison
     c.append(text("m a", "A", "346 238 26 14", MUTED, 13, just="horizontallyCentred verticallyCentred"))
     c.append(text("m b", "B", "380 238 26 14", MUTED, 13, just="horizontallyCentred verticallyCentred"))
     c.append(plotter("lfo plot", P("Probe LFO"), "418 76 262 160"))
@@ -322,7 +364,7 @@ def probe_tab():
     c.append(panel("p2", "330 256 360 196"))
     c.append(text("p2 t", "2  CURVE DOTS", "344 260 300 30", MUTED, 20, "SemiBold"))
     for i in range(8):
-        c.append(curve_dot("curve %d" % (i + 1), P("Curve %d" % (i + 1)), "%d 294 30 150" % (352 + i * 41)))
+        c.append(strip("curve %d" % (i + 1), P("Curve %d" % (i + 1)), "%d 294 30 150" % (352 + i * 41), "dot_strip.png", 31))
 
     # 3. XY pad (future EQ point dragging).
     c.append(panel("p3", "704 36 310 416"))
@@ -335,8 +377,8 @@ def probe_tab():
 
     # 4. Notes.
     c.append(panel("p4", "330 466 684 150"))
-    notes = ["4  NOTIFY (bottom left) picks how values are sent to the screen.",
-             "Try each setting with audio playing; watch this page and MAIN.",
+    notes = ["4  NOTIFY (bottom left): Own thread (default) / Audio thread / Off.",
+             "A = film strip, B = native Meter, wave = Plotter, dots = film strips.",
              "If the MPC stutters or freezes, set Notify back to Off."]
     for i, s in enumerate(notes):
         c.append(text("note %d" % i, s, "344 %d 660 34" % (474 + i * 40), CREAM if i == 0 else MUTED, 21))
@@ -357,7 +399,7 @@ def build_tui():
                    ("componentDefinition", comp), ("qlinkBoundsData", list(COL0_QLINK)))
 
     replacements = [obj(("key", P("Bypass")), ("value", ["Off", "On"])),
-                    obj(("key", P("Notify")), ("value", ["Off", "Automate", "Upd Display", "Both", "Gesture"]))]
+                    obj(("key", P("Notify")), ("value", ["Off", "Audio thread", "Own thread"]))]
     page = obj(("version", 1),
                ("componentDefinitions", obj(("version", 2), ("importFiles", []),
                                             ("localComponentDefinitions", [obj(("key", k), ("value", v)) for k, v in defs]))),

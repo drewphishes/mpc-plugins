@@ -5,7 +5,7 @@ Saturation, Compression and a six-band EQ in a reorderable chain, followed by a 
 section, auto gain matching and master controls. The full specification and the feasibility
 report are in [`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md).
 
-**Current state: Milestone 1c, the editor probe build.** It does not process the sound yet.
+**Current state: Milestone 1d, the live display probe build.** It does not process the sound yet.
 It is a clean stereo pass-through with master controls and metering, plus a PROBE page that
 tests, on a real MPC, the screen features the full design depends on.
 
@@ -47,37 +47,37 @@ and the next tap just turned it Off.
 - After a project save/reload there is no beep on load. The names still don't show the
   swapped order.
 
-A clue in these results: with automation recording armed, not even the automatable LFO B
-was recorded. A normal host records those calls, so the MPC is dropping them. The likely
-reason is that SDK plugins report **no editor of their own**. Commercial plugins (for example
-ones built with JUCE) report one and send these calls from the editor's idle tick on the UI
-thread. The MPC already treats editor and no-editor plugins differently in one documented
-way (the parameter-0 nudge).
+**What other plugins do.** Shapey EQ ([3dthc/Shapey-MPC](https://github.com/3dthc/Shapey-MPC), MIT) shows
+a live 72-bar analyzer on the MPC. Its wrapper ([3dthc/mpc-vst-plugins](https://github.com/3dthc/mpc-vst-plugins),
+MIT) and its hardware notes show what M1/M1b got wrong:
 
-**Milestone 1c** therefore reports a blank editor (the MPC never shows it) and:
+1. The bars are **film-strip Knob widgets with no touch action**, not the `Meter` widget. Their
+   notes say the native `Meter` widget is broken on the device.
+2. Every parameter is **automatable**. Our meters, slot names, Modified lamp and curve dots were
+   all non-automatable, and the only automatable one (LFO B) was drawn with a `Meter`.
+3. The plugin calls `audioMasterAutomate` for each value that changed, about 10 times a second.
+   Their notes warn that doing this from the audio thread made a Live III's audio stall for about
+   20 ms every few seconds, so their fix sends it from a separate thread.
 
-- sends the same calls from the editor idle tick on the UI thread, if the MPC provides one
-- adds a fifth Notify setting, **Gesture**: each update is wrapped in "begin edit / end edit",
-  exactly what an editor does when you drag one of its knobs
-- **beeps a diagnosis** every time you change Notify to anything but Off: **two high beeps** =
-  the MPC is sending editor idle calls, **one low beep** = it isn't
+**Milestone 1d** does exactly that: film-strip meters, lamp and dots, automatable display
+parameters, updates 15 times a second, sent from Drum Lab's own low-priority thread by default.
+(The M1c "editor" experiment was dropped and never went on the MPC.) The cost: the display
+parameters now appear in automation lists.
 
-## Hardware checklist for M1c (please run on the MPC Live II and report back)
+## Hardware checklist for M1d (please run on the MPC Live II and report back)
 
 Replace the folder in `VST2 Plugins/` with the new `build/dBerg Beats - VST - Drum Lab/`, put
-Drum Lab on a drum track, play drums, open the plugin.
+Drum Lab on a drum track, play drums, open the plugin. Notify starts on **Own thread**.
 
-1. Does the plugin still load and show its MAIN and PROBE pages as before? (Reporting an editor
-   could change how the MPC opens it.)
-2. On PROBE, turn Notify from Off to Automate. Do you hear two high beeps or one low beep?
-3. For each of **Automate, Upd Display, Both, Gesture**: does anything move by itself on PROBE
-   (meters A/B, wave, dots) or on MAIN (level meters, Modified lamp when Output is turned down,
-   module names after a swap)? Any stutter or freeze?
-4. On the setting that works best, arm automation recording for a few seconds of playback:
-   does anything get recorded that you didn't touch?
-
-If nothing moves and the beep is low, the next probe is a different route again. That result
-still narrows it down.
+1. MAIN: do the LEVEL bars move with the drums? Do the `in L` / `out L` numbers change?
+2. MAIN: turn Output down. Does the MODIFIED lamp light? Pick the preset `Init`: does it go out?
+3. MAIN: tap a swap button (it beeps). Do the module names swap straight away?
+4. PROBE box 1: does bar **A** (film strip) move? Bar **B** (native Meter)? The wave?
+5. PROBE box 2: do the dots ripple?
+6. Any stutter, crackle, dropouts or lag while the bars move? Has the CPU meter gone up?
+7. Set Notify to **Audio thread** and repeat 1 and 6: any difference?
+8. Look at the automation parameter list: the meter, slot and LFO parameters are now offered. Is
+   anything recorded on its own while automation recording is armed?
 
 ## M1b hardware checklist (done; kept for reference)
 
@@ -125,17 +125,17 @@ The M1 checklist and its results are in this file's git history (commit before M
 | 1 | Input | -24 … +24 dB | Gain into the processing chain (not applied to the dry path) |
 | 2 | Mix | 0 … 100 % | Processed vs. dry |
 | 3 | Bypass | Off / On | Crossfaded |
-| 4–7 | In L/R, Out L/R | display | Peak meters, -60 … 0 dBFS, 20 dB/s release |
+| 4–7 | In L/R, Out L/R | display | Peak meters, -60 … 0 dBFS, 20 dB/s release. Display parameters are automatable on purpose (the MPC ignores updates otherwise) |
 | 8–12 | Slot 1–5 | display | Module names in chain order (mirror of the saved order) |
-| 13–16 | Swap 1-2 … 4-5 | tap | Every tap flips the button; each flip swaps two neighbouring modules and beeps (probe). 3-4 and 4-5 are automatable, 1-2 and 2-3 are not |
+| 13–16 | Swap 1-2 … 4-5 | tap | Every tap flips the button; each flip swaps two neighbouring modules and beeps (probe) |
 | 17 | Modified | display | Lamp |
 | 18 | LFO Rate | 0.05 … 2 Hz | Probe only |
 | 19 | Probe LFO | display | Probe only |
 | 20–27 | Curve 1–8 | display | Probe only |
 | 28–29 | XY Freq, XY Gain | 20 Hz … 20 kHz, ±18 dB | Probe only (future EQ point dragging) |
 | 30 | Numeric | 0 … 100 | Probe only (passed on hardware; no longer on screen) |
-| 31 | Notify | Off / Automate / Upd Display / Both / Gesture | M1b probe: how display values are pushed to the screen |
-| 32 | LFO B | display | M1b probe: same as Probe LFO, but declared automatable |
+| 31 | Notify | Off / Audio thread / Own thread | How display values are pushed to the screen (default Own thread) |
+| 32 | LFO B | display | Probe only: same as Probe LFO, drawn with the native Meter for comparison |
 
 Parameters 4–32 will change before release. The master parameter ids (`out`, `in`, `mix`,
 `bypass`) and the plugin id `DJe7` are permanent.

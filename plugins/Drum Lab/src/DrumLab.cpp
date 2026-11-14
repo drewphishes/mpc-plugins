@@ -35,6 +35,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -76,25 +77,21 @@ constexpr int kNumSlots = 5;
 constexpr int kNumCurve = 8;
 const char* const kModuleNames[kNumSlots] = {"DUST", "LO-FI", "SAT", "COMP", "EQ"};
 
-// M1 hardware result: values the plugin writes itself are NOT redrawn by the MPC
-// (meters, slot names and the Modified lamp stayed frozen). M1b tests the two
-// standard VST2 ways of telling a host that a value changed, selectable on the
-// PROBE page so a route that misbehaves can simply be switched off again:
-//   Automate    - audioMasterAutomate for each display value that moved (25 Hz)
-//   Upd Display - audioMasterUpdateDisplay (re-read names and values), 4 Hz
-//   Both        - both of the above
-//   Gesture     - audioMasterBeginEdit + Automate + audioMasterEndEdit, as a
-//                 plugin's own editor does when you drag one of its knobs
-//
-// M1b hardware result: none of them redrew anything from the audio thread, and
-// armed automation recording did not even record the automatable LFO B, so the
-// MPC drops these calls. M1c declares a (blank) native editor, the way JUCE and
-// other commercial plugins do, and sends the same calls from the editor idle tick
-// on the UI thread when the MPC provides one. On a change of Notify the plugin
-// beeps: two high beeps = editor idle calls are arriving, one low beep = none.
-enum NotifyMode { kNotifyOff = 0, kNotifyAutomate, kNotifyUpdate, kNotifyBoth, kNotifyGesture };
-constexpr float kAutomateRateHz = 25.0f;
-constexpr float kUpdateRateHz = 4.0f;
+// HOW LIVE DISPLAYS REACH THE MPC SCREEN (M1d)
+// The MPC only redraws a value the plugin changed by itself when the plugin calls
+// audioMasterAutomate for it, AND the parameter is automatable, AND the widget is
+// one the MPC redraws: a film-strip Knob (no touch action) works; the Meter,
+// Slider and Indicator widgets did not (M1/M1b on a Live II, and the hardware notes
+// of the MIT-licensed 3dthc/mpc-vst-plugins wrapper, whose Shapey EQ shows a live
+// 72-bar analyzer this way at ~10 updates/s).
+// Calling the host from the audio thread can stall the MPC's audio workers (seen
+// on a Live III with constant meters), so by default a small low-priority thread
+// of our own sends the updates. Notify on the PROBE page picks the route:
+//   Off          - never tell the host (M1 behaviour)
+//   Audio thread - from process(), as the Shapey wrapper does
+//   Own thread   - from Drum Lab's own notifier thread (default)
+enum NotifyMode { kNotifyOff = 0, kNotifyAudio, kNotifyThread };
+constexpr float kNotifyRateHz = 15.0f;
 
 constexpr float kMeterFloorDb = -60.0f;
 constexpr float kTwoPi = 6.28318530717959f;
@@ -156,13 +153,11 @@ public:
         addParam(display(choiceParam("slot4", "Slot 4", modules, 3)));
         addParam(display(choiceParam("slot5", "Slot 5", modules, 4)));
         // Swap buttons: every change of value (either direction) is one swap, so the
-        // plugin never has to reset the button behind the host's back. 1-2 and 2-3
-        // are non-automatable, 3-4 and 4-5 automatable: M1b checks whether the MPC
-        // lets the screen change a non-automatable parameter at all.
+        // plugin never has to reset the button behind the host's back.
         addParam(display(boolParam("swap12", "Swap 1-2", false)));
         addParam(display(boolParam("swap23", "Swap 2-3", false)));
-        addParam(boolParam("swap34", "Swap 3-4", false));
-        addParam(boolParam("swap45", "Swap 4-5", false));
+        addParam(display(boolParam("swap34", "Swap 3-4", false)));
+        addParam(display(boolParam("swap45", "Swap 4-5", false)));
         addParam(display(boolParam("modified", "Modified", false)));
 
         // Probes ------------------------------------------------------------
@@ -177,8 +172,8 @@ public:
         addParam(logParam  ("probe_x",   "XY Freq",  20.0f, 20000.0f, 1000.0f, "Hz", 0));
         addParam(floatParam("probe_y",   "XY Gain", -18.0f, 18.0f,    0.0f,    "dB", 1));
         addParam(floatParam("probe_num", "Numeric",   0.0f, 100.0f,   50.0f,   "",   1));
-        addParam(choiceParam("notify", "Notify", {"Off", "Automate", "Upd Display", "Both", "Gesture"}, kNotifyOff));
-        addParam(floatParam("probe_lfo_b", "LFO B", 0.0f, 1.0f, 0.5f));   // automatable on purpose
+        addParam(choiceParam("notify", "Notify", {"Off", "Audio thread", "Own thread"}, kNotifyThread));
+        addParam(display(floatParam("probe_lfo_b", "LFO B", 0.0f, 1.0f, 0.5f)));
 
         if (numParams() != kNumParams) mpc::log("DrumLab: parameter count mismatch (%d vs %d)", numParams(), kNumParams);
 
@@ -194,32 +189,15 @@ public:
         mix_.setTime(15.0f, sampleRate);
         bypass_.setTime(10.0f, sampleRate);
         reset();
-        // M1c probe: ask for idle calls the old VST2 way too (the MPC says it supplies idle).
-        if (host_ && effect_) host_(effect_, audioMasterNeedIdle_Deprecated, 0, 0, nullptr, 0.0f);
+        if (!notifier_.joinable())   // UI thread; the notifier runs until the plugin is closed
+            notifier_ = std::thread([this] { notifierLoop(); });
     }
 
-    // M1c probe: the host's editor idle tick, on the UI thread (if the MPC sends it at all).
-    void editorIdle() override
+    ~DrumLab() override
     {
-        idleCount_.fetch_add(1, std::memory_order_relaxed);
-        if (!idleActive_.load(std::memory_order_relaxed)) return;   // the audio thread is still notifying
-        const int mode = getInt(kNotify);
-        if (mode == kNotifyOff) return;
-        const auto now = std::chrono::steady_clock::now();
-        const bool swapped = swapPending_.exchange(false);
-        if (swapped || now >= nextIdleAutomate_)
-        {
-            nextIdleAutomate_ = now + std::chrono::milliseconds(40);
-            if (mode == kNotifyAutomate || mode == kNotifyBoth || mode == kNotifyGesture)
-                sendChangedValues(mode == kNotifyGesture);
-        }
-        if (swapped || now >= nextIdleUpdate_)
-        {
-            nextIdleUpdate_ = now + std::chrono::milliseconds(250);
-            if (mode == kNotifyUpdate || mode == kNotifyBoth) requestDisplayUpdate();
-        }
+        stopNotifier_.store(true);
+        if (notifier_.joinable()) notifier_.join();
     }
-    void editorOpenChanged(bool open) override { editorOpen_.store(open); }
 
     void reset() override
     {
@@ -234,12 +212,10 @@ public:
         // Swap buttons are edge-triggered: remember where they are now, so a restored
         // button value is never mistaken for a tap.
         for (int k = 0; k < kNumSlots - 1; ++k) lastSwap_[k] = getBool(kSwap12 + k);
-        lastMode_ = getInt(kNotify);   // a restored Notify value is not a change: no diagnostic beep
         mirrorOrder();
         blipLeft_ = 0;
-        automateCountdown_ = 0.0f;
-        updateCountdown_ = 0.0f;
-        for (float& v : lastSent_) v = -1.0f;   // push everything on the first notify tick
+        notifyCountdown_ = 0.0f;
+        for (auto& v : lastSent_) v.store(-1.0f);   // push everything on the next notify tick
     }
 
     // Module order is real state, saved with the project beside the parameters:
@@ -264,7 +240,7 @@ public:
         const int n = ctx.numFrames;
         if (ctx.numOutputs < 2 || ctx.numInputs < 2 || ctx.inputs == nullptr) return;
 
-        const bool swapped = handleSwapButtons();
+        handleSwapButtons();
         mirrorOrder();
 
         inGain_.setTarget(dbToGain(get(kInput)));
@@ -335,7 +311,7 @@ public:
 
         setDisplay(kModified, isModified() ? 1.0f : 0.0f);
 
-        notifyScreen(n, swapped);
+        notifyScreen(n);
     }
 
     bool formatValue(int index, float plain, std::string& out) override
@@ -371,14 +347,15 @@ private:
         info.numInputs    = 2;
         info.numOutputs   = 2;
         info.tailSamples  = 1;   // no tail in M1
-        info.hasEditor    = true;   // M1c probe: blank editor, see NotifyMode
         return info;
     }
 
     static constexpr char kUid[5] = "DJe7";
 
-    // Display parameters are not automatable, so they never show up in automation lanes.
-    static mpc::Param display(mpc::Param p) { p.automatable = false; return p; }
+    // Display parameters (written by the plugin) MUST stay automatable: the MPC ignores
+    // audioMasterAutomate for parameters that are not, so they would never redraw.
+    // The cost is that they are offered in automation lanes.
+    static mpc::Param display(mpc::Param p) { return p; }
 
     void setDisplay(int index, float normalised) { setNormalised(index, normalised); }
 
@@ -421,7 +398,7 @@ private:
             any = true;
             // M4: the module chain will fade out, swap and fade in here (~10 ms).
         }
-        if (any) { startBlip(880.0f, 1); swapPending_.store(true); }
+        if (any) { startBlip(880.0f, 1); swapPending_.store(true); }   // the beep is a probe aid
         return any;
     }
 
@@ -437,7 +414,7 @@ private:
         blipCos_ = 1.0f;
     }
 
-    // ----- screen notification (M1b/M1c probe) ----------------------------
+    // ----- screen notification ------------------------------------------
     // Display parameters the screen shows; these are what the MPC must redraw.
     static constexpr int kNotifyList[] = {kMeterInL, kMeterInR, kMeterOutL, kMeterOutR,
                                           kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kModified,
@@ -445,64 +422,40 @@ private:
                                           kCurve1, kCurve2, kCurve3, kCurve4, kCurve5, kCurve6, kCurve7, kCurve8};
     static constexpr int kNumNotify = (int)(sizeof(kNotifyList) / sizeof(kNotifyList[0]));
 
-    // Tells the host about every display value that moved since the last call.
-    // Runs on the audio thread, or on the UI thread when editor idle calls arrive (never both).
-    void sendChangedValues(bool gesture)
+    // Tells the host about every display value that moved since the last call. Runs
+    // on the audio thread or on the notifier thread, depending on Notify (never both).
+    void sendChangedValues()
     {
         for (int j = 0; j < kNumNotify; ++j)
         {
             const int p = kNotifyList[j];
             const float v = getNormalised(p);
-            if (std::fabs(v - lastSent_[j]) < 1.0e-4f) continue;   // only values that moved
-            lastSent_[j] = v;
-            if (gesture && host_ && effect_) host_(effect_, audioMasterBeginEdit, p, 0, nullptr, 0.0f);
+            if (std::fabs(v - lastSent_[j].load(std::memory_order_relaxed)) < 1.0e-4f) continue;   // only values that moved
+            lastSent_[j].store(v, std::memory_order_relaxed);
             notifyHostParameterChanged(p);
-            if (gesture && host_ && effect_) host_(effect_, audioMasterEndEdit, p, 0, nullptr, 0.0f);
         }
+        // Module names are text: also ask the MPC to re-read texts, but only after a swap (rare;
+        // the MPC rebuilds the page on every UpdateDisplay).
+        if (swapPending_.exchange(false)) requestDisplayUpdate();
     }
 
-    void notifyScreen(int frames, bool swapped)
+    void notifyScreen(int frames)
     {
-        const int mode = getInt(kNotify);
-        const float dt = (float)frames / sampleRate_;
+        if (getInt(kNotify) != kNotifyAudio) return;
+        notifyCountdown_ -= (float)frames / sampleRate_;
+        if (notifyCountdown_ > 0.0f) return;
+        notifyCountdown_ = 1.0f / kNotifyRateHz;
+        sendChangedValues();
+    }
 
-        // Are editor idle calls arriving? (Counter moved within the last half second.)
-        const uint32_t ic = idleCount_.load(std::memory_order_relaxed);
-        if (ic != lastIdleCount_) { lastIdleCount_ = ic; idleQuiet_ = 0.0f; }
-        else idleQuiet_ += dt;
-        const bool idle = idleQuiet_ < 0.5f && ic != 0;
-        idleActive_.store(idle, std::memory_order_relaxed);
-
-        // Diagnostic beep whenever Notify is changed to something other than Off.
-        if (mode != lastMode_)
+    void notifierLoop()
+    {
+        const auto period = std::chrono::microseconds((int)(1.0e6f / kNotifyRateHz));
+        while (!stopNotifier_.load())
         {
-            if (lastMode_ >= 0 && mode != kNotifyOff)
-            {
-                if (idle) startBlip(1320.0f, 2);   // two high beeps: idle calls arrive
-                else startBlip(330.0f, 1);         // one low beep: no idle calls
-            }
-            lastMode_ = mode;
+            std::this_thread::sleep_for(period);
+            if (getInt(kNotify) == kNotifyThread) sendChangedValues();
         }
-
-        if (idle) return;   // the UI-thread path (editorIdle) does the notifying
-
-        const bool automate = mode == kNotifyAutomate || mode == kNotifyBoth || mode == kNotifyGesture;
-        const bool update = mode == kNotifyUpdate || mode == kNotifyBoth;
-
-        automateCountdown_ -= dt;
-        if (automate && (automateCountdown_ <= 0.0f || swapped))
-        {
-            automateCountdown_ = 1.0f / kAutomateRateHz;
-            sendChangedValues(mode == kNotifyGesture);
-        }
-
-        updateCountdown_ -= dt;
-        if (update && (updateCountdown_ <= 0.0f || swapped))
-        {
-            updateCountdown_ = 1.0f / kUpdateRateHz;
-            requestDisplayUpdate();
-        }
-        if (swapped) swapPending_.store(false);
     }
 
     // The slot parameters only mirror the order for the screen; they are never read back.
@@ -530,16 +483,11 @@ private:
     bool lastSwap_[kNumSlots - 1] = {false, false, false, false};
     int blipLeft_ = 0, blipLength_ = 1, blipOn_ = 1, blipPeriod_ = 1;
     float blipW_ = 0.0f, blipSin_ = 0.0f, blipCos_ = 1.0f;
-    float automateCountdown_ = 0.0f, updateCountdown_ = 0.0f;
-    float lastSent_[kNumNotify];
-    int lastMode_ = -1;                              // audio thread: Notify value last block (-1 = first block)
-    std::atomic<uint32_t> idleCount_{0};             // editor idle calls received (UI thread increments)
-    uint32_t lastIdleCount_ = 0;
-    float idleQuiet_ = 1.0e9f;                       // seconds since the idle counter last moved
-    std::atomic<bool> idleActive_{false};
+    float notifyCountdown_ = 0.0f;
+    std::atomic<float> lastSent_[kNumNotify];
     std::atomic<bool> swapPending_{false};
-    std::atomic<bool> editorOpen_{false};
-    std::chrono::steady_clock::time_point nextIdleAutomate_{}, nextIdleUpdate_{};
+    std::atomic<bool> stopNotifier_{false};
+    std::thread notifier_;
 
     PeakMeter meters_[4];
     float lfoPhase_ = 0.0f;
