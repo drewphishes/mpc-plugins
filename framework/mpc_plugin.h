@@ -306,6 +306,9 @@ struct PluginInfo
     bool        sendsMidi = false;       // MIDI output (note: the MPC host currently ignores plugin MIDI output)
     int         latencySamples = 0;
     int         tailSamples = 0;         // 0 = unknown, 1 = no tail, n = n samples of decay after input stops
+    // Experimental: report a (blank) native editor. The MPC never shows it, but the host may treat the
+    // plugin differently (editor idle calls on the UI thread; no parameter-0 nudge). Default off.
+    bool        hasEditor = false;
 };
 
 struct ProcessContext
@@ -351,6 +354,9 @@ public:
     virtual void process(ProcessContext& ctx) = 0;
     // Optional: react immediately when a parameter changes (called from any thread; keep it trivial).
     virtual void parameterChanged(int index, float plainValue) { (void)index; (void)plainValue; }
+    // Only with PluginInfo::hasEditor: the host's editor idle tick (UI thread) and editor open/close.
+    virtual void editorIdle() {}
+    virtual void editorOpenChanged(bool open) { (void)open; }
     // Optional: extra state beyond parameters (sequencer patterns, sample data...).
     virtual void saveExtraState(std::vector<uint8_t>& out) { (void)out; }
     virtual void loadExtraState(const uint8_t* data, size_t size) { (void)data; (void)size; }
@@ -408,6 +414,7 @@ public:
 
     // ----- glue, used by the dispatcher below (do not call yourself) -------
     AEffect* effect_ = nullptr;
+    ERect editorRect_ = {0, 0, 628, 1280};
     audioMasterCallback host_ = nullptr;
 
     void internalSetSampleRate(double sr) { sampleRate_ = sr; prepared_ = false; }
@@ -710,7 +717,13 @@ inline VstIntPtr dispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntP
         case effStartProcess: case effStopProcess: return 0;
         case effSetProcessPrecision: return value == kVstProcessPrecision32 ? 1 : 0;
 
-        case effEditGetRect: case effEditOpen: case effEditClose: case effEditIdle: return 0;
+        case effEditGetRect:
+            if (!p->info().hasEditor || ptr == nullptr) return 0;
+            *static_cast<ERect**>(ptr) = &p->editorRect_; return 1;
+        case effEditOpen: if (!p->info().hasEditor) return 0; p->editorOpenChanged(true); return 1;
+        case effEditClose: if (p->info().hasEditor) p->editorOpenChanged(false); return 0;
+        case effEditIdle: if (p->info().hasEditor) p->editorIdle(); return 0;
+        case effIdle_Deprecated: if (!p->info().hasEditor) return 0; p->editorIdle(); return 1;
 
         case effGetChunk:
         {
@@ -796,7 +809,8 @@ inline AEffect* createEffect(Plugin* plugin, audioMasterCallback host)
     e->numParams = plugin->numParams();
     e->numInputs = info.numInputs;
     e->numOutputs = info.numOutputs;
-    e->flags = effFlagsCanReplacing | effFlagsProgramChunks | (info.isInstrument ? effFlagsIsSynth : 0);
+    e->flags = effFlagsCanReplacing | effFlagsProgramChunks | (info.isInstrument ? effFlagsIsSynth : 0)
+             | (info.hasEditor ? effFlagsHasEditor : 0);
     e->initialDelay = info.latencySamples;
     e->ioRatio = 1.0f;
     e->object = plugin;

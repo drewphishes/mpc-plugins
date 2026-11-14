@@ -80,7 +80,7 @@ Vendor and product string `MPC 3`, VST version 2400. The host answers yes to sen
 
 ## UI
 
-The MPC never opens a plugin's own graphical editor. Leave the "has editor" flag clear (the framework does). The on-screen UI comes from the JSON skins in the plugin folder, or from the default skin.
+The MPC never opens a plugin's own graphical editor. Leave the "has editor" flag clear (the framework does). `PluginInfo::hasEditor` turns on an experimental blank editor (the plugin then receives `editorIdle()` / `editorOpenChanged()` if the host sends those calls); it is not yet verified on hardware what the MPC does with it. The on-screen UI comes from the JSON skins in the plugin folder, or from the default skin.
 
 ## Things to avoid
 

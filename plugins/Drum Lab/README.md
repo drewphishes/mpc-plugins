@@ -5,7 +5,7 @@ Saturation, Compression and a six-band EQ in a reorderable chain, followed by a 
 section, auto gain matching and master controls. The full specification and the feasibility
 report are in [`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md).
 
-**Current state: Milestone 1b, the redraw probe build.** It does not process the sound yet.
+**Current state: Milestone 1c, the editor probe build.** It does not process the sound yet.
 It is a clean stereo pass-through with master controls and metering, plus a PROBE page that
 tests, on a real MPC, the screen features the full design depends on.
 
@@ -47,13 +47,39 @@ and the next tap just turned it Off.
 - After a project save/reload there is no beep on load. The names still don't show the
   swapped order.
 
-**Conclusion: on the MPC, the screen only shows values that the MPC itself set (touch,
-Q-Link, automation, preset, project load). A plugin cannot push live values to the screen
-through the supported route.** The final plugin therefore gets a static UI: no live meters,
-no GR meter, no spectrum analyzer, no EQ curve, no Modified lamp. Anything shown on screen
-must be a control the user sets.
+A clue in these results: with automation recording armed, not even the automatable LFO B
+was recorded. A normal host records those calls, so the MPC is dropping them. The likely
+reason is that SDK plugins report **no editor of their own**. Commercial plugins (for example
+ones built with JUCE) report one and send these calls from the editor's idle tick on the UI
+thread. The MPC already treats editor and no-editor plugins differently in one documented
+way (the parameter-0 nudge).
 
-## Hardware checklist for M1b (please run on the MPC Live II and report back)
+**Milestone 1c** therefore reports a blank editor (the MPC never shows it) and:
+
+- sends the same calls from the editor idle tick on the UI thread, if the MPC provides one
+- adds a fifth Notify setting, **Gesture**: each update is wrapped in "begin edit / end edit",
+  exactly what an editor does when you drag one of its knobs
+- **beeps a diagnosis** every time you change Notify to anything but Off: **two high beeps** =
+  the MPC is sending editor idle calls, **one low beep** = it isn't
+
+## Hardware checklist for M1c (please run on the MPC Live II and report back)
+
+Replace the folder in `VST2 Plugins/` with the new `build/dBerg Beats - VST - Drum Lab/`, put
+Drum Lab on a drum track, play drums, open the plugin.
+
+1. Does the plugin still load and show its MAIN and PROBE pages as before? (Reporting an editor
+   could change how the MPC opens it.)
+2. On PROBE, turn Notify from Off to Automate. Do you hear two high beeps or one low beep?
+3. For each of **Automate, Upd Display, Both, Gesture**: does anything move by itself on PROBE
+   (meters A/B, wave, dots) or on MAIN (level meters, Modified lamp when Output is turned down,
+   module names after a swap)? Any stutter or freeze?
+4. On the setting that works best, arm automation recording for a few seconds of playback:
+   does anything get recorded that you didn't touch?
+
+If nothing moves and the beep is low, the next probe is a different route again. That result
+still narrows it down.
+
+## M1b hardware checklist (done; kept for reference)
 
 Install the folder `build/dBerg Beats - VST - Drum Lab/` into `VST2 Plugins/` on a drive
 (replace the old one), put Drum Lab on an insert of a track with drums playing, and open the
@@ -108,7 +134,7 @@ The M1 checklist and its results are in this file's git history (commit before M
 | 20–27 | Curve 1–8 | display | Probe only |
 | 28–29 | XY Freq, XY Gain | 20 Hz … 20 kHz, ±18 dB | Probe only (future EQ point dragging) |
 | 30 | Numeric | 0 … 100 | Probe only (passed on hardware; no longer on screen) |
-| 31 | Notify | Off / Automate / Upd Display / Both | M1b probe: how display values are pushed to the screen |
+| 31 | Notify | Off / Automate / Upd Display / Both / Gesture | M1b probe: how display values are pushed to the screen |
 | 32 | LFO B | display | M1b probe: same as Probe LFO, but declared automatable |
 
 Parameters 4–32 will change before release. The master parameter ids (`out`, `in`, `mix`,

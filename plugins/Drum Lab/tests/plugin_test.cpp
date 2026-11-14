@@ -11,6 +11,8 @@
 //   6. meters respond to level
 //   7. restored swap-button values never count as taps
 //   8. Notify: Off sends nothing; Automate / Upd Display call the host (M1b probe)
+//   9. M1c: the plugin reports an editor; with editor idle calls arriving, notifying moves
+//      from the audio thread to the idle tick; Gesture wraps automate in begin/end edit
 //
 // Build and run (from the SDK root):
 //   python3 tools/build.py "plugins/Drum Lab" --target native
@@ -32,7 +34,7 @@ enum { kOutput = 0, kInput, kMix, kBypass, kMeterInL, kMeterInR, kMeterOutL, kMe
        kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kSwap12, kSwap23, kSwap34, kSwap45,
        kNotify = 31 };
 
-int automateCalls = 0, updateCalls = 0;
+int automateCalls = 0, updateCalls = 0, beginCalls = 0, endCalls = 0;
 
 int failures = 0;
 void check(bool ok, const char* what)
@@ -45,6 +47,8 @@ VstIntPtr host(AEffect*, VstInt32 opcode, VstInt32, VstIntPtr, void*, float)
 {
     if (opcode == 0) ++automateCalls;          // audioMasterAutomate
     if (opcode == 42) ++updateCalls;           // audioMasterUpdateDisplay
+    if (opcode == 43) ++beginCalls;            // audioMasterBeginEdit
+    if (opcode == 44) ++endCalls;              // audioMasterEndEdit
     return opcode == 1 /* audioMasterVersion */ ? 2400 : 0;
 }
 
@@ -157,16 +161,37 @@ int main(int argc, char** argv)
         automateCalls = updateCalls = 0;
         for (int b = 0; b < 400; ++b) a.block(0.5f);              // ~1.2 s
         check(automateCalls == 0 && updateCalls == 0, "Notify Off: the host is never called");
-        a.e->setParameter(a.e, kNotify, 1.0f / 3.0f);             // Automate
+        a.e->setParameter(a.e, kNotify, 1.0f / 4.0f);             // Automate
         automateCalls = updateCalls = 0;
         for (int b = 0; b < 400; ++b) a.block(0.5f);
         check(automateCalls > 100 && automateCalls < 1000 && updateCalls == 0,
               ("Notify Automate: throttled automate calls (" + std::to_string(automateCalls) + " in 1.2 s)").c_str());
-        a.e->setParameter(a.e, kNotify, 2.0f / 3.0f);             // Upd Display
+        a.e->setParameter(a.e, kNotify, 2.0f / 4.0f);             // Upd Display
         automateCalls = updateCalls = 0;
         for (int b = 0; b < 400; ++b) a.block(0.5f);
         check(automateCalls == 0 && updateCalls >= 4 && updateCalls <= 6,
               ("Notify Upd Display: about 4 per second (" + std::to_string(updateCalls) + " in 1.2 s)").c_str());
+
+        // 9. Editor (M1c).
+        check((a.e->flags & effFlagsHasEditor) != 0, "plugin reports a native editor");
+        ERect* r = nullptr;
+        check(a.e->dispatcher(a.e, effEditGetRect, 0, 0, &r, 0.0f) == 1 && r && r->right == 1280 && r->bottom == 628,
+              "editor rect is 1280 x 628");
+        a.e->setParameter(a.e, kNotify, 1.0f);                    // Gesture, no idle yet: audio thread
+        automateCalls = beginCalls = endCalls = 0;
+        for (int b = 0; b < 400; ++b) a.block(0.5f);
+        check(automateCalls > 100 && beginCalls == automateCalls && endCalls == automateCalls,
+              "Notify Gesture: each automate call is wrapped in begin/end edit");
+        // Idle calls arrive (UI thread): the audio thread stops notifying, the idle tick takes over.
+        a.e->dispatcher(a.e, effEditIdle, 0, 0, nullptr, 0.0f);
+        a.block(0.5f);
+        automateCalls = 0;
+        for (int b = 0; b < 40; ++b) a.block(0.5f);              // no idle calls in between...
+        int audioCalls = automateCalls;
+        automateCalls = 0;
+        for (int b = 0; b < 400; ++b) { a.e->dispatcher(a.e, effEditIdle, 0, 0, nullptr, 0.0f); a.block(0.5f); }
+        check(audioCalls == 0 || audioCalls < 30, "audio thread stops notifying while idle calls arrive");
+        check(automateCalls > 0, ("idle tick sends automate calls (" + std::to_string(automateCalls) + ")").c_str());
         a.e->setParameter(a.e, kNotify, 0.0f);
     }
     {

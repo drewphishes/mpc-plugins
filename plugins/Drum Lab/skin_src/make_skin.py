@@ -259,7 +259,7 @@ def col0(i):
 def main_tab():
     c = [panel("left panel", "12 36 300 580"),
          text("title", "dBerg  DRUM LAB", "24 0 420 36", CREAM, 30, "Bold"),
-         text("subtitle", "M1b redraw probe", "440 0 300 36", MUTED, 22),
+         text("subtitle", "M1c editor probe", "440 0 300 36", MUTED, 22),
          slot("Output", "knobUni", P("Output"), col0(0)),
          slot("Input", "knobBi", P("Input"), col0(1)),
          slot("Mix", "knobUni", P("Mix"), col0(2)),
@@ -357,7 +357,7 @@ def build_tui():
                    ("componentDefinition", comp), ("qlinkBoundsData", list(COL0_QLINK)))
 
     replacements = [obj(("key", P("Bypass")), ("value", ["Off", "On"])),
-                    obj(("key", P("Notify")), ("value", ["Off", "Automate", "Upd Display", "Both"]))]
+                    obj(("key", P("Notify")), ("value", ["Off", "Automate", "Upd Display", "Both", "Gesture"]))]
     page = obj(("version", 1),
                ("componentDefinitions", obj(("version", 2), ("importFiles", []),
                                             ("localComponentDefinitions", [obj(("key", k), ("value", v)) for k, v in defs]))),

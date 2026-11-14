@@ -869,7 +869,8 @@
                     "Off",
                     "Automate",
                     "Upd Display",
-                    "Both"
+                    "Both",
+                    "Gesture"
                 ]
             }
         ],
@@ -988,7 +989,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "M1b redraw probe"
+                                    "text": "M1c editor probe"
                                 }
                             },
                             "handle remapping": {
