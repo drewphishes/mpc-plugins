@@ -5,7 +5,7 @@ Saturation, Compression and a six-band EQ in a reorderable chain, followed by a 
 section, auto gain matching and master controls. The full specification and the feasibility
 report are in [`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md).
 
-**Current state: Milestone 1d, the live display probe build.** It does not process the sound yet.
+**Current state: Milestone 1d, the live display probe build (passed on a Live II).** It does not process the sound yet.
 It is a clean stereo pass-through with master controls and metering, plus a PROBE page that
 tests, on a real MPC, the screen features the full design depends on.
 
@@ -64,7 +64,23 @@ parameters, updates 15 times a second, sent from Drum Lab's own low-priority thr
 (The M1c "editor" experiment was dropped and never went on the MPC.) The cost: the display
 parameters now appear in automation lists.
 
-## Hardware checklist for M1d (please run on the MPC Live II and report back)
+**M1d results (MPC Live II, 2026-11-14): live displays work.**
+
+- MAIN: the LEVEL bars move with the drums (IN before Output, OUT after it, as designed), the
+  `in L` / `out L` numbers change, the Modified lamp lights and clears, and the module names swap
+  straight away.
+- PROBE: bar A (film strip), bar B (native Meter) and the curve dots all move. The **Plotter draws
+  nothing at all**, so it won't be used (a GR history would have to be film strips).
+- Own thread and Audio thread both move the bars with no stutter, crackle or CPU change. Own thread
+  stays the default (the safer one per the Shapey wrapper's Live III notes).
+- Nothing is recorded into automation on its own.
+
+So the key requirement is that **display parameters must be automatable and reported with
+audioMasterAutomate**. With that, even the native Meter redraws on a Live II. Value text also
+redrew here, but CTRL MixBus's notes say text relies on UpdateDisplay on other units, so live
+numbers in the final UI will still be digit film strips to be safe.
+
+## M1d hardware checklist (done; kept for reference)
 
 Replace the folder in `VST2 Plugins/` with the new `build/dBerg Beats - VST - Drum Lab/`, put
 Drum Lab on a drum track, play drums, open the plugin. Notify starts on **Own thread**.
