@@ -5,10 +5,12 @@
 // Covers what the SDK host simulator cannot see:
 //   1. stereo pass-through is bit-exact at default settings (Input 0 dB, Mix 100 %, Output 0 dB)
 //   2. bypass passes the input untouched (after the 10 ms crossfade)
-//   3. a swap-button tap swaps two slots and the button resets itself
+//   3. a swap-button tap (any flip of the button) swaps two slots and beeps
 //   4. the module order survives a project save / reload (state chunk into a fresh instance)
 //   5. a corrupt order in the chunk falls back to the default order
 //   6. meters respond to level
+//   7. restored swap-button values never count as taps
+//   8. Notify: Off sends nothing; Automate / Upd Display call the host (M1b probe)
 //
 // Build and run (from the SDK root):
 //   python3 tools/build.py "plugins/Drum Lab" --target native
@@ -27,7 +29,10 @@ namespace {
 
 // Indices from src/DrumLab.cpp (ParamIndex).
 enum { kOutput = 0, kInput, kMix, kBypass, kMeterInL, kMeterInR, kMeterOutL, kMeterOutR,
-       kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kSwap12, kSwap23, kSwap34, kSwap45 };
+       kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kSwap12, kSwap23, kSwap34, kSwap45,
+       kNotify = 31 };
+
+int automateCalls = 0, updateCalls = 0;
 
 int failures = 0;
 void check(bool ok, const char* what)
@@ -38,6 +43,8 @@ void check(bool ok, const char* what)
 
 VstIntPtr host(AEffect*, VstInt32 opcode, VstInt32, VstIntPtr, void*, float)
 {
+    if (opcode == 0) ++automateCalls;          // audioMasterAutomate
+    if (opcode == 42) ++updateCalls;           // audioMasterUpdateDisplay
     return opcode == 1 /* audioMasterVersion */ ? 2400 : 0;
 }
 
@@ -130,15 +137,37 @@ int main(int argc, char** argv)
         // 3. Swap buttons.
         check(a.order() == kDefault, ("default order: " + a.order()).c_str());
         a.e->setParameter(a.e, kSwap12, 1.0f);
-        a.block(0.1f);
+        check(a.block(0.1f) > 0.01f, "a swap tap beeps");
         check(a.order() == "LO-FI DUST SAT COMP EQ", ("tap swap 1-2: " + a.order()).c_str());
-        check(a.e->getParameter(a.e, kSwap12) == 0.0f, "swap button resets itself");
+        check(a.e->getParameter(a.e, kSwap12) == 1.0f, "the plugin leaves the button where the host put it");
+        a.e->setParameter(a.e, kSwap12, 0.0f);   // second tap flips the button back: swaps again
+        a.block(0.1f);
+        check(a.order() == kDefault, ("second tap on swap 1-2 swaps back: " + a.order()).c_str());
+        a.e->setParameter(a.e, kSwap12, 1.0f);
+        a.block(0.1f);
         a.e->setParameter(a.e, kSwap45, 1.0f);
         a.block(0.1f);
         a.e->setParameter(a.e, kSwap23, 1.0f);
         a.block(0.1f);
         check(a.order() == "LO-FI SAT DUST EQ COMP", ("tap swap 4-5 then 2-3: " + a.order()).c_str());
-        chunk = a.save();
+        chunk = a.save();   // saved with swap 1-2, 2-3, 4-5 buttons On
+
+        // 8. Notify routes.
+        for (int b = 0; b < 40; ++b) a.block(0.5f);
+        automateCalls = updateCalls = 0;
+        for (int b = 0; b < 400; ++b) a.block(0.5f);              // ~1.2 s
+        check(automateCalls == 0 && updateCalls == 0, "Notify Off: the host is never called");
+        a.e->setParameter(a.e, kNotify, 1.0f / 3.0f);             // Automate
+        automateCalls = updateCalls = 0;
+        for (int b = 0; b < 400; ++b) a.block(0.5f);
+        check(automateCalls > 100 && automateCalls < 1000 && updateCalls == 0,
+              ("Notify Automate: throttled automate calls (" + std::to_string(automateCalls) + " in 1.2 s)").c_str());
+        a.e->setParameter(a.e, kNotify, 2.0f / 3.0f);             // Upd Display
+        automateCalls = updateCalls = 0;
+        for (int b = 0; b < 400; ++b) a.block(0.5f);
+        check(automateCalls == 0 && updateCalls >= 4 && updateCalls <= 6,
+              ("Notify Upd Display: about 4 per second (" + std::to_string(updateCalls) + " in 1.2 s)").c_str());
+        a.e->setParameter(a.e, kNotify, 0.0f);
     }
     {
         // 4. Project reload into a fresh instance.
@@ -149,6 +178,9 @@ int main(int argc, char** argv)
         b.e->dispatcher(b.e, effMainsChanged, 0, 1, nullptr, 0.0f);
         b.block(0.1f);
         check(b.order() == "LO-FI SAT DUST EQ COMP", ("order restored from saved state: " + b.order()).c_str());
+        // 7. The restored buttons are On; that must not count as taps.
+        for (int k = 0; k < 20; ++k) b.block(0.1f);
+        check(b.order() == "LO-FI SAT DUST EQ COMP", ("restored button values are not taps: " + b.order()).c_str());
 
         // 5. Corrupt order bytes (last 4 bytes of the chunk are the packed order).
         std::vector<uint8_t> bad = chunk;

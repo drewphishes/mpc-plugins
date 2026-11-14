@@ -220,7 +220,8 @@ def indicator(name, handle, bounds):
 
 
 def swap_button(name, handle, bounds):
-    data = obj(("version", 2), ("onImage", "swap_on.png"), ("offImage", "swap_off.png"), ("buttonId", 1),
+    # Same image in both states: the button flips On/Off on every tap (each flip is one swap).
+    data = obj(("version", 2), ("onImage", "swap_off.png"), ("offImage", "swap_off.png"), ("buttonId", 1),
                ("numButtonsInGroup", 1), ("handleName", handle), ("gestureBehaviour", "Instant"))
     return entry(name, "Button", data, bounds, "No", "Show", "Always")
 
@@ -258,7 +259,7 @@ def col0(i):
 def main_tab():
     c = [panel("left panel", "12 36 300 580"),
          text("title", "dBerg  DRUM LAB", "24 0 420 36", CREAM, 30, "Bold"),
-         text("subtitle", "M1 foundation build", "440 0 300 36", MUTED, 22),
+         text("subtitle", "M1b redraw probe", "440 0 300 36", MUTED, 22),
          slot("Output", "knobUni", P("Output"), col0(0)),
          slot("Input", "knobBi", P("Input"), col0(1)),
          slot("Mix", "knobUni", P("Mix"), col0(2)),
@@ -286,7 +287,7 @@ def main_tab():
 
     # Order strip: 5 slots, 4 swap buttons between them.
     c.append(panel("chain panel", "330 452 676 164"))
-    c.append(text("chain", "SIGNAL CHAIN   (tap a swap button)", "346 456 600 34", MUTED, 22, "SemiBold"))
+    c.append(text("chain", "SIGNAL CHAIN   (tap a swap button: it beeps)", "346 456 600 34", MUTED, 22, "SemiBold"))
     # 5 slots of 92 px + 4 gaps of 50 px (a 44 px swap button each) = 660 px: x 340 .. 1000.
     x, y = 340, 506
     for s in range(5):
@@ -306,13 +307,16 @@ def probe_tab():
          slot("LFO Rate", "knobUni", P("LFO Rate"), col0(0)),
          slot("XY Freq", "knobUni", P("XY Freq"), col0(1)),
          slot("XY Gain", "knobBi", P("XY Gain"), col0(2)),
-         slot("Numeric", "numericSlot", P("Numeric"), col0(3))]
+         slot("Notify", "knobUni", P("Notify"), col0(3))]
 
     # 1. Meter with peak hold, and a plotter, both driven by the probe LFO.
     c.append(panel("p1", "330 36 360 210"))
     c.append(text("p1 t", "1  METER + PLOT", "344 40 300 30", MUTED, 20, "SemiBold"))
-    c.append(meter("lfo meter", P("Probe LFO"), "350 76 26 160"))
-    c.append(plotter("lfo plot", P("Probe LFO"), "392 76 286 160"))
+    c.append(meter("lfo meter", P("Probe LFO"), "346 76 26 160"))
+    c.append(meter("lfo meter b", P("LFO B"), "380 76 26 160"))
+    c.append(text("m a", "A", "346 238 26 14", MUTED, 13, just="horizontallyCentred verticallyCentred"))
+    c.append(text("m b", "B", "380 238 26 14", MUTED, 13, just="horizontallyCentred verticallyCentred"))
+    c.append(plotter("lfo plot", P("Probe LFO"), "418 76 262 160"))
 
     # 2. Dotted curve: 8 thumbs driven by a travelling wave.
     c.append(panel("p2", "330 256 360 196"))
@@ -331,9 +335,9 @@ def probe_tab():
 
     # 4. Notes.
     c.append(panel("p4", "330 466 684 150"))
-    notes = ["4  NUMERIC: double-tap the Numeric slot (bottom left) for a keypad.",
-             "Report: does each numbered box move/redraw while audio plays?",
-             "Also try turning the Q-Links next to the left column."]
+    notes = ["4  NOTIFY (bottom left) picks how values are sent to the screen.",
+             "Try each setting with audio playing; watch this page and MAIN.",
+             "If the MPC stutters or freezes, set Notify back to Off."]
     for i, s in enumerate(notes):
         c.append(text("note %d" % i, s, "344 %d 660 34" % (474 + i * 40), CREAM if i == 0 else MUTED, 21))
     return component_definition([], c, BG)
@@ -352,7 +356,8 @@ def build_tui():
         return obj(("version", 1), ("tabName", name), ("fnKeyIndex", i), ("fnKeySubIndex", 0),
                    ("componentDefinition", comp), ("qlinkBoundsData", list(COL0_QLINK)))
 
-    replacements = [obj(("key", P("Bypass")), ("value", ["Off", "On"]))]
+    replacements = [obj(("key", P("Bypass")), ("value", ["Off", "On"])),
+                    obj(("key", P("Notify")), ("value", ["Off", "Automate", "Upd Display", "Both"]))]
     page = obj(("version", 1),
                ("componentDefinitions", obj(("version", 2), ("importFiles", []),
                                             ("localComponentDefinitions", [obj(("key", k), ("value", v)) for k, v in defs]))),
@@ -373,7 +378,7 @@ def build_qlinks():
     entries = [obj(("Tab", 1), ("SubTab", 1), ("Bank Direction", "Column"),
                    ("Q-Links", column0(["Output", "Input", "Mix", "Bypass"]))),
                obj(("Tab", 2), ("SubTab", 1), ("Bank Direction", "Column"),
-                   ("Q-Links", column0(["LFO Rate", "XY Freq", "XY Gain", "Numeric"])))]
+                   ("Q-Links", column0(["LFO Rate", "XY Freq", "XY Gain", "Notify"])))]
     prog = ["Output", "Input", "Mix", "Bypass"]
     program = Obj(("Q-Link %d" % (q + 1), idx(prog[q]) if q < len(prog) else -1) for q in range(16))
     return obj(("version", 4), ("info", obj(("version", 1), ("type", "CompleteDescription"))),

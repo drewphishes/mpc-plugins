@@ -2,13 +2,14 @@
 
 Date: 2026-11-13 · Manufacturer: dBerg Beats · Target: MPC Live II, MPC OS 3.10.1+
 
-> ## STATUS (updated 2026-11-13) — read this first in a new session
+> ## STATUS (updated 2026-11-14) — read this first in a new session
 >
 > - **Plan approved by the user** (all the §2 "what we build instead" changes are accepted). Plugin name **Drum Lab**, manufacturer **dBerg Beats**, uid `DJe7` (permanent).
-> - **Milestone 1 is done on the computer**: project in `plugins/Drum Lab/`, builds clean, `host_sim` has 0 failures, `bash "plugins/Drum Lab/tests/run_tests.sh"` passes 11/11. Committed and pushed.
-> - **Waiting on**: the user runs the 13-item hardware checklist in `plugins/Drum Lab/README.md` on their MPC Live II and reports results.
-> - `build/` is not in git. On a fresh checkout, rebuild first: `python3 tools/build.py "plugins/Drum Lab" --target native`, then `python3 "plugins/Drum Lab/skin_src/make_skin.py"`, then `python3 tools/build.py "plugins/Drum Lab"`.
-> - **Next**: use the hardware results to choose a live-display UI (meters, 24-band analyzer, dotted EQ curve) or a static UI. Then freeze the parameter list and start Milestone 2 (EQ, compressor, saturation, with numeric DSP tests).
+> - **M1 hardware results (Live II, 2026-11-14):** pass-through, click-free bypass, Q-Links, XY pad, numeric keypad, automation list and CPU all OK. **Every plugin-written value stayed frozen on screen** (meters, Modified lamp, probe meter/plot/dots, slot names). Cause: M1 stored display values without notifying the host, and the MPC does not poll. Swap buttons also broke because the plugin reset them behind the host's back.
+> - **M1b (redraw probe) is done on the computer:** a `Notify` parameter (Off / Automate / Upd Display / Both) tries `audioMasterAutomate` (25 Hz, changed values only) and `audioMasterUpdateDisplay` (4 Hz) from the audio thread; swap buttons are edge-triggered (any flip = swap) and beep; LFO B is an automatable twin of the probe LFO. Builds clean, host_sim 0 failures, `run_tests.sh` 17/17. Committed and pushed.
+> - **Waiting on**: the user runs the 9-item M1b checklist in `plugins/Drum Lab/README.md`.
+> - **Next**: if a Notify route redraws without stutter or recorded automation, use it for live meters/analyzer/EQ curve; if none works, go static UI. Then freeze the parameter list and start Milestone 2 (EQ, compressor, saturation, with numeric DSP tests).
+> - `build/` is not in git. On a fresh checkout, rebuild first: `python3 tools/build.py "plugins/Drum Lab" --target native`, then `.sdk-tools/zigenv/bin/python3 "plugins/Drum Lab/skin_src/make_skin.py"` (Pillow: `.sdk-tools/zigenv/bin/python3 -m pip install pillow`), then `python3 tools/build.py "plugins/Drum Lab"`.
 
 Every statement below is tagged:
 

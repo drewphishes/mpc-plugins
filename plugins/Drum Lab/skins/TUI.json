@@ -862,6 +862,15 @@
                     "Off",
                     "On"
                 ]
+            },
+            {
+                "key": "Parameter 31",
+                "value": [
+                    "Off",
+                    "Automate",
+                    "Upd Display",
+                    "Both"
+                ]
             }
         ],
         "info": {
@@ -979,7 +988,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "M1 foundation build"
+                                    "text": "M1b redraw probe"
                                 }
                             },
                             "handle remapping": {
@@ -1749,7 +1758,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "SIGNAL CHAIN   (tap a swap button)"
+                                    "text": "SIGNAL CHAIN   (tap a swap button: it beeps)"
                                 }
                             },
                             "handle remapping": {
@@ -1836,7 +1845,7 @@
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "swap_on.png",
+                                    "onImage": "swap_off.png",
                                     "offImage": "swap_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 1,
@@ -1928,7 +1937,7 @@
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "swap_on.png",
+                                    "onImage": "swap_off.png",
                                     "offImage": "swap_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 1,
@@ -2020,7 +2029,7 @@
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "swap_on.png",
+                                    "onImage": "swap_off.png",
                                     "offImage": "swap_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 1,
@@ -2112,7 +2121,7 @@
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "swap_on.png",
+                                    "onImage": "swap_off.png",
                                     "offImage": "swap_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 1,
@@ -2381,8 +2390,8 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "Numeric",
-                                "type": "numericSlot",
+                                "name": "Notify",
+                                "type": "knobUni",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -2393,7 +2402,7 @@
                                 "map": [
                                     {
                                         "key": "Data",
-                                        "value": "Parameter 30"
+                                        "value": "Parameter 31"
                                     }
                                 ]
                             },
@@ -2500,7 +2509,116 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "350 76 26 160"
+                                "bounds": "346 76 26 160"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "lfo meter b",
+                                "type": "Meter",
+                                "data": {
+                                    "version": 3,
+                                    "direction": "Up",
+                                    "invert": false,
+                                    "inactiveImage": "meter_off.png",
+                                    "peakImage": "meter_on.png",
+                                    "rmsImage": "meter_rms.png",
+                                    "peakHandle": "Parameter 32",
+                                    "rmsHandle": "Parameter 32",
+                                    "peakHoldHandle": "Hold/Parameter 32",
+                                    "peakHoldSize": 4,
+                                    "peakHoldColour": "fff1e9d8"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "380 76 26 160"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "m a",
+                                "type": "Label",
+                                "data": {
+                                    "version": 1,
+                                    "textStyle": {
+                                        "version": 1,
+                                        "font": {
+                                            "version": 1,
+                                            "name": "Titillium Web",
+                                            "style": "Regular",
+                                            "height": 13.0
+                                        },
+                                        "colour": "ff8b9099",
+                                        "justification": "horizontallyCentred verticallyCentred",
+                                        "case": "Original"
+                                    },
+                                    "type": "Text",
+                                    "handleName": "Invalid",
+                                    "text": "A"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "346 238 26 14"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "m b",
+                                "type": "Label",
+                                "data": {
+                                    "version": 1,
+                                    "textStyle": {
+                                        "version": 1,
+                                        "font": {
+                                            "version": 1,
+                                            "name": "Titillium Web",
+                                            "style": "Regular",
+                                            "height": 13.0
+                                        },
+                                        "colour": "ff8b9099",
+                                        "justification": "horizontallyCentred verticallyCentred",
+                                        "case": "Original"
+                                    },
+                                    "type": "Text",
+                                    "handleName": "Invalid",
+                                    "text": "B"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "380 238 26 14"
                             }
                         },
                         {
@@ -2533,7 +2651,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "392 76 286 160"
+                                "bounds": "418 76 262 160"
                             }
                         },
                         {
@@ -3116,7 +3234,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "4  NUMERIC: double-tap the Numeric slot (bottom left) for a keypad."
+                                    "text": "4  NOTIFY (bottom left) picks how values are sent to the screen."
                                 }
                             },
                             "handle remapping": {
@@ -3154,7 +3272,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "Report: does each numbered box move/redraw while audio plays?"
+                                    "text": "Try each setting with audio playing; watch this page and MAIN."
                                 }
                             },
                             "handle remapping": {
@@ -3192,7 +3310,7 @@
                                     },
                                     "type": "Text",
                                     "handleName": "Invalid",
-                                    "text": "Also try turning the Q-Links next to the left column."
+                                    "text": "If the MPC stutters or freezes, set Notify back to Off."
                                 }
                             },
                             "handle remapping": {

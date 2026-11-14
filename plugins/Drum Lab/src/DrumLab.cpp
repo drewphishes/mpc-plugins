@@ -64,12 +64,27 @@ enum ParamIndex
     kProbeY,                                        // XY pad vertical (a gain)
     kProbeNum,                                      // numeric keypad overlay target
 
+    // --- M1b redraw probe (appended) -----------------------------------------
+    kNotify,                                        // how display values are pushed to the screen (see kNotify* below)
+    kProbeLfoB,                                     // display: same LFO, but declared automatable
+
     kNumParams
 };
 
 constexpr int kNumSlots = 5;
 constexpr int kNumCurve = 8;
 const char* const kModuleNames[kNumSlots] = {"DUST", "LO-FI", "SAT", "COMP", "EQ"};
+
+// M1 hardware result: values the plugin writes itself are NOT redrawn by the MPC
+// (meters, slot names and the Modified lamp stayed frozen). M1b tests the two
+// standard VST2 ways of telling a host that a value changed, selectable on the
+// PROBE page so a route that misbehaves can simply be switched off again:
+//   Automate    - audioMasterAutomate for each display value that moved (25 Hz)
+//   Upd Display - audioMasterUpdateDisplay (re-read names and values), 4 Hz
+//   Both        - both of the above
+enum NotifyMode { kNotifyOff = 0, kNotifyAutomate, kNotifyUpdate, kNotifyBoth };
+constexpr float kAutomateRateHz = 25.0f;
+constexpr float kUpdateRateHz = 4.0f;
 
 constexpr float kMeterFloorDb = -60.0f;
 constexpr float kTwoPi = 6.28318530717959f;
@@ -130,10 +145,14 @@ public:
         addParam(display(choiceParam("slot3", "Slot 3", modules, 2)));
         addParam(display(choiceParam("slot4", "Slot 4", modules, 3)));
         addParam(display(choiceParam("slot5", "Slot 5", modules, 4)));
+        // Swap buttons: every change of value (either direction) is one swap, so the
+        // plugin never has to reset the button behind the host's back. 1-2 and 2-3
+        // are non-automatable, 3-4 and 4-5 automatable: M1b checks whether the MPC
+        // lets the screen change a non-automatable parameter at all.
         addParam(display(boolParam("swap12", "Swap 1-2", false)));
         addParam(display(boolParam("swap23", "Swap 2-3", false)));
-        addParam(display(boolParam("swap34", "Swap 3-4", false)));
-        addParam(display(boolParam("swap45", "Swap 4-5", false)));
+        addParam(boolParam("swap34", "Swap 3-4", false));
+        addParam(boolParam("swap45", "Swap 4-5", false));
         addParam(display(boolParam("modified", "Modified", false)));
 
         // Probes ------------------------------------------------------------
@@ -148,6 +167,8 @@ public:
         addParam(logParam  ("probe_x",   "XY Freq",  20.0f, 20000.0f, 1000.0f, "Hz", 0));
         addParam(floatParam("probe_y",   "XY Gain", -18.0f, 18.0f,    0.0f,    "dB", 1));
         addParam(floatParam("probe_num", "Numeric",   0.0f, 100.0f,   50.0f,   "",   1));
+        addParam(choiceParam("notify", "Notify", {"Off", "Automate", "Upd Display", "Both"}, kNotifyOff));
+        addParam(floatParam("probe_lfo_b", "LFO B", 0.0f, 1.0f, 0.5f));   // automatable on purpose
 
         if (numParams() != kNumParams) mpc::log("DrumLab: parameter count mismatch (%d vs %d)", numParams(), kNumParams);
 
@@ -175,8 +196,14 @@ public:
         // A state load staged a new module order on the UI thread; take it over here.
         const uint32_t staged = stagedOrder_.exchange(kNoStagedOrder);
         if (staged != kNoStagedOrder) order_.store(staged);
-        for (int k = 0; k < kNumSlots - 1; ++k) set(kSwap12 + k, 0.0f);
+        // Swap buttons are edge-triggered: remember where they are now, so a restored
+        // button value is never mistaken for a tap.
+        for (int k = 0; k < kNumSlots - 1; ++k) lastSwap_[k] = getBool(kSwap12 + k);
         mirrorOrder();
+        blipLeft_ = 0;
+        automateCountdown_ = 0.0f;
+        updateCountdown_ = 0.0f;
+        for (float& v : lastSent_) v = -1.0f;   // push everything on the first notify tick
     }
 
     // Module order is real state, saved with the project beside the parameters:
@@ -201,7 +228,7 @@ public:
         const int n = ctx.numFrames;
         if (ctx.numOutputs < 2 || ctx.numInputs < 2 || ctx.inputs == nullptr) return;
 
-        handleSwapButtons();
+        const bool swapped = handleSwapButtons();
         mirrorOrder();
 
         inGain_.setTarget(dbToGain(get(kInput)));
@@ -231,6 +258,19 @@ public:
                 ctx.outputs[ch][i] = out;
                 peakOut[ch] = std::fmax(peakOut[ch], std::fabs(out));
             }
+
+            // Probe only: a short quiet beep confirms by ear that a swap tap reached
+            // the plugin, independently of whether the screen redraws.
+            if (blipLeft_ > 0)
+            {
+                const float env = (float)blipLeft_ / (float)blipLength_;
+                const float b = 0.1f * env * blipSin_;
+                blipSin_ += blipW_ * blipCos_;     // cheap rotating oscillator, no sin() per sample
+                blipCos_ -= blipW_ * blipSin_;
+                ctx.outputs[0][i] += b;
+                ctx.outputs[1][i] += b;
+                --blipLeft_;
+            }
         }
 
         // Display parameters: plain atomic stores, once per block.
@@ -249,8 +289,11 @@ public:
         setDisplay(kProbeLfo, 0.5f + 0.5f * std::sin(kTwoPi * lfoPhase_));
         for (int c = 0; c < kNumCurve; ++c)
             setDisplay(kCurve1 + c, 0.5f + 0.4f * std::sin(kTwoPi * lfoPhase_ + 0.8f * (float)c));
+        setDisplay(kProbeLfoB, getNormalised(kProbeLfo));
 
         setDisplay(kModified, isModified() ? 1.0f : 0.0f);
+
+        notifyScreen(n, swapped);
     }
 
     bool formatValue(int index, float plain, std::string& out) override
@@ -317,18 +360,71 @@ private:
         return true;
     }
 
-    // A tap on a swap button sets it to 1. We swap the two slots and set the button back to 0 ourselves.
-    void handleSwapButtons()
+    // A tap on a swap button flips it (Off->On or On->Off). Any flip is one swap.
+    // M1 reset the button to 0 itself, but the MPC never saw that reset, so its
+    // copy of the button stayed On and the next tap only turned it Off again.
+    bool handleSwapButtons()
     {
+        bool any = false;
         for (int k = 0; k < kNumSlots - 1; ++k)
         {
-            if (!getBool(kSwap12 + k)) continue;
+            const bool now = getBool(kSwap12 + k);
+            if (now == lastSwap_[k]) continue;
+            lastSwap_[k] = now;
             uint32_t o = order_.load();
             const int a = moduleAt(o, k), b = moduleAt(o, k + 1);
             o = withModule(withModule(o, k, b), k + 1, a);
             order_.store(o);
-            set(kSwap12 + k, 0.0f);
+            any = true;
             // M4: the module chain will fade out, swap and fade in here (~10 ms).
+        }
+        if (any) startBlip();
+        return any;
+    }
+
+    void startBlip()
+    {
+        blipLength_ = (int)(0.06f * sampleRate_);           // 60 ms
+        blipLeft_ = blipLength_;
+        blipW_ = kTwoPi * 880.0f / sampleRate_;
+        blipSin_ = 0.0f;
+        blipCos_ = 1.0f;
+    }
+
+    // ----- screen notification (M1b probe) --------------------------------
+    // Display parameters the screen shows; these are what the MPC must redraw.
+    static constexpr int kNotifyList[] = {kMeterInL, kMeterInR, kMeterOutL, kMeterOutR,
+                                          kSlot1, kSlot2, kSlot3, kSlot4, kSlot5, kModified,
+                                          kProbeLfo, kProbeLfoB,
+                                          kCurve1, kCurve2, kCurve3, kCurve4, kCurve5, kCurve6, kCurve7, kCurve8};
+    static constexpr int kNumNotify = (int)(sizeof(kNotifyList) / sizeof(kNotifyList[0]));
+
+    void notifyScreen(int frames, bool swapped)
+    {
+        const int mode = getInt(kNotify);
+        const bool automate = mode == kNotifyAutomate || mode == kNotifyBoth;
+        const bool update = mode == kNotifyUpdate || mode == kNotifyBoth;
+        const float dt = (float)frames / sampleRate_;
+
+        automateCountdown_ -= dt;
+        if (automate && (automateCountdown_ <= 0.0f || swapped))
+        {
+            automateCountdown_ = 1.0f / kAutomateRateHz;
+            for (int j = 0; j < kNumNotify; ++j)
+            {
+                const int p = kNotifyList[j];
+                const float v = getNormalised(p);
+                if (std::fabs(v - lastSent_[j]) < 1.0e-4f) continue;   // only values that moved
+                lastSent_[j] = v;
+                notifyHostParameterChanged(p);
+            }
+        }
+
+        updateCountdown_ -= dt;
+        if (update && (updateCountdown_ <= 0.0f || swapped))
+        {
+            updateCountdown_ = 1.0f / kUpdateRateHz;
+            requestDisplayUpdate();
         }
     }
 
@@ -353,6 +449,12 @@ private:
     static constexpr uint32_t kNoStagedOrder = 0xFFFFFFFFu;
     std::atomic<uint32_t> order_{kDefaultOrder};
     std::atomic<uint32_t> stagedOrder_{kNoStagedOrder};
+
+    bool lastSwap_[kNumSlots - 1] = {false, false, false, false};
+    int blipLeft_ = 0, blipLength_ = 1;
+    float blipW_ = 0.0f, blipSin_ = 0.0f, blipCos_ = 1.0f;
+    float automateCountdown_ = 0.0f, updateCountdown_ = 0.0f;
+    float lastSent_[kNumNotify];
 
     PeakMeter meters_[4];
     float lfoPhase_ = 0.0f;
