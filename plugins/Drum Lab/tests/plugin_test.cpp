@@ -339,22 +339,38 @@ int main(int argc, char** argv)
         const double tClean = thd(o, 1000, 11025, 8192);
         an.choose(kCompChar, "Analog"); an.runMono(in, o);
         const double tAn = thd(o, 1000, 11025, 8192);
-        check(tClean < 0.01 && tAn > 0.1 && tAn < 0.8, fmt("Analog colour with no gain reduction: THD %.3f %% (Clean %.4f %%)", tAn, tClean));
+        check(tClean < 0.01 && tAn > 0.8 && tAn < 2.5, fmt("Analog colour with no gain reduction: THD %.2f %% (expect 0.8..2.5; Clean %.4f %%)", tAn, tClean));
     }
 
     std::printf("\n== Saturation ==\n");
     {
         const char* types[] = {"Tape", "Console", "Sampler", "Tube", "Transistor", "Clip"};
-        double h2[6], h3[6];
+        double h2[6], h3[6], h5[6], lo[6], hi[6];
         for (int t = 0; t < 6; ++t)
         {
             Plug p; p.set(kSatOn, 1); p.choose(kSatAType, types[t]); p.set(kSatADrive, 12);
             Sig in = sine(500, 0.5, 0.5), o; p.runMono(in, o);
             const double f = amp(o, 500, 11025, 8192);
-            h2[t] = db(amp(o, 1000, 11025, 8192) / f); h3[t] = db(amp(o, 1500, 11025, 8192) / f);
-            std::printf("INFO  %-10s drive 12 dB: THD %.2f %%, H2 %+.0f dB, H3 %+.0f dB\n", types[t], thd(o, 500, 11025, 8192), h2[t], h3[t]);
+            h2[t] = db(amp(o, 1000, 11025, 8192) / f); h3[t] = db(amp(o, 1500, 11025, 8192) / f); h5[t] = db(amp(o, 2500, 11025, 8192) / f);
+            // Voicing: small-signal gain at 80 Hz and 10 kHz relative to 1 kHz (drive 0, quiet sine).
+            Plug v; v.set(kSatOn, 1); v.choose(kSatAType, types[t]); v.set(kSatADrive, 0);
+            const double g1k = sineGainDb(v, 1000, 0.01);
+            lo[t] = sineGainDb(v, 80, 0.01) - g1k; hi[t] = sineGainDb(v, 10000, 0.01) - g1k;
+            std::printf("INFO  %-10s drive 12 dB: THD %5.2f %%, H2 %+4.0f, H3 %+4.0f, H5 %+4.0f dB | voicing 80 Hz %+.1f, 10 kHz %+.1f dB\n",
+                        types[t], thd(o, 500, 11025, 8192), h2[t], h3[t], h5[t], lo[t], hi[t]);
         }
-        check(h2[3] > h2[4] + 20, fmt("Tube is asymmetric (2nd harmonic %+.0f dB) unlike Transistor (%+.0f dB)", h2[3], h2[4]));
+        check(h2[3] > h2[4] + 6 && h2[3] > h2[0] + 6, fmt("Tube has the strongest 2nd harmonic (%+.0f dB; Transistor %+.0f, Tape %+.0f)", h2[3], h2[4], h2[0]));
+        // Every pair of curves differs clearly in harmonics or voicing (sum of differences > 6 dB).
+        double closest = 1e9; std::string pair;
+        for (int a = 0; a < 6; ++a)
+            for (int b = a + 1; b < 6; ++b)
+            {
+                auto cl = [](double x) { return std::max(x, -60.0); };   // ignore differences below -60 dB
+                const double d = std::fabs(cl(h2[a]) - cl(h2[b])) + std::fabs(cl(h3[a]) - cl(h3[b])) + std::fabs(cl(h5[a]) - cl(h5[b]))
+                               + std::fabs(lo[a] - lo[b]) + std::fabs(hi[a] - hi[b]);
+                if (d < closest) { closest = d; pair = std::string(types[a]) + " / " + types[b]; }
+            }
+        check(closest > 6.0, fmt("all 6 curves are distinct (closest pair differs by %.1f dB: ", closest) + pair + ")");
         check(h3[5] > h3[1] + 6, fmt("Clip is harsher than Console (3rd harmonic %+.0f vs %+.0f dB)", h3[5], h3[1]));
 
         // Aliasing: a 7 kHz sine into Clip; the 5th harmonic (35 kHz) folds back to 9.1 kHz without oversampling.
@@ -488,7 +504,11 @@ int main(int argc, char** argv)
         check(p.norm(kModified) < 0.5f, "preset Init: Modified lamp off");
         p.set(kCompThresh, -30); p.runMono(s, o);
         check(p.norm(kModified) > 0.5f, "a changed parameter lights the Modified lamp");
+        for (auto& c : automatedParam) c = 0;
         p.program(2); p.runMono(s, o); p.runMono(s, o);
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        check(automatedParam[kCompMode] > 0 && automatedParam[kSatAmount] > 0 && automatedParam[kCompAmount] > 0,
+              "a preset pick reports every parameter to the host, so the knobs on screen follow");
         check(p.text(kCompMode) == "Smash" && p.text(kCompMix) == "40 %" && p.norm(kModified) < 0.5f,
               "preset Parallel Smash: mode " + p.text(kCompMode) + ", mix " + p.text(kCompMix) + ", lamp off");
         check(p.order() == "DUST LO-FI SAT COMP EQ", "a preset sets the chain order too: " + p.order());
@@ -501,9 +521,20 @@ int main(int argc, char** argv)
         for (int i = 0; i < kNumParams; ++i) allAuto = allAuto && p.e->dispatcher(p.e, effCanBeAutomated, i, 0, nullptr, 0.0f) == 1;
         check(allAuto, "every parameter is automatable (display values must be, or the MPC never redraws them)");
         automateCalls = 0;
-        Sig in = drums(0.5), o; p.runMono(in, o);
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        check(automateCalls > 0, fmt("the notifier thread reports display values (%.0f calls)", automateCalls.load()));
+        for (auto& c : automatedParam) c = 0;
+        // Play 1 s of drums in real time-ish chunks so the 15 Hz notifier sees the meters moving.
+        Sig in = drums(1.0), chunk, o, o2;
+        for (size_t i0 = 0; i0 < in.size(); i0 += 4410)
+        {
+            Sig part(in.begin() + i0, in.begin() + std::min(in.size(), i0 + 4410));
+            p.run(part, part, o, o2);
+            std::this_thread::sleep_for(std::chrono::milliseconds(70));
+        }
+        std::printf("INFO  reports in 1 s: In L %d, Out L %d, GR %d, meter In L now %.2f\n",
+                    automatedParam[kMeterInL].load(), automatedParam[kMeterOutL].load(), automatedParam[kGr].load(), p.norm(kMeterInL));
+        check(automatedParam[kMeterInL] >= 5 && automatedParam[kMeterOutR] >= 5,
+              fmt("the level meters are reported to the host while audio plays (In L %.0f times, Out R %.0f times)",
+                  automatedParam[kMeterInL].load(), automatedParam[kMeterOutR].load()));
     }
 
     std::printf("\n== CPU (this computer; the MPC is several times slower) ==\n");

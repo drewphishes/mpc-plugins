@@ -16,8 +16,8 @@
 //   Smash  Fast peak detector (3 ms release), ratio at least 8:1, attack x0.25 (>= 1 ms), release x0.5. Made to
 //          be blended in parallel (Comp Mix).
 // Analog (independent of mode): the gain reduction gets an extra 1 ms smoothing pole (rounder
-// attack), and the gain cell adds a cubic colour of 0.5 % THD at full scale, rising gently with
-// gain reduction (capped at 1.5 %). It is not a separate distortion stage.
+// attack), and the gain cell adds odd and even colour: ~1.3 % THD at full scale with no reduction,
+// rising to ~4 % at 12 dB of reduction. It is not a separate distortion stage.
 // The Amount macro moves the threshold +-12 dB around the set value (50 % = as set).
 // Auto Makeup adds half of the static gain reduction a 0 dBFS signal would get.
 
@@ -54,6 +54,7 @@ public:
         sr_ = sr;
         onFade_.setTime(10.0f, sr);
         rmsCoef_ = onePole(10.0f, sr);
+        for (DcBlock& d : dcA_) d.prepare(sr);
         analogCoef_ = onePole(1.0f, sr);
         crestPeakRel_ = onePole(300.0f, sr);
         crestRmsCoef_ = onePole(300.0f, sr);
@@ -64,6 +65,7 @@ public:
     {
         for (int c = 0; c < 2; ++c) { hpf_[c].reset(); ms_[c] = 0.0f; env_[c] = 0.0f; gr_[c] = 0.0f; grA_[c] = 0.0f; grPeak_[c] = 0.0f; }
         crestPeak_ = crestMs_ = 0.0f;
+        for (DcBlock& d : dcA_) d.reset();
         onFade_.snap(p_.on ? 1.0f : 0.0f);
         lastHpf_ = -1.0f;
         computeBlockValues();
@@ -140,9 +142,11 @@ public:
                 float y = x * fastDbToGain(-grUse);
                 if (p_.analog)
                 {
-                    const float k = clampf(0.02f + 0.004f * grUse, 0.02f, 0.06f);
+                    // Odd (cubic) plus a little even (squared) colour, growing with gain reduction like
+                    // a driven gain cell: ~1.3 % THD at full scale with no reduction, ~4 % at 12 dB.
+                    const float k = clampf(0.05f + 0.01f * grUse, 0.05f, 0.17f);
                     const float t = clampf(y, -1.5f, 1.5f);
-                    y = y - k * t * t * t;
+                    y = dcA_[c].process(y - k * t * t * t + 0.4f * k * t * t);   // the even part adds DC: block it
                 }
                 y *= mk;
                 io[c][i] = x + (y - x) * p_.mix * on;
@@ -211,6 +215,7 @@ private:
     mpc::dsp::Smoother makeup_;
     mpc::dsp::Biquad hpf_[2];
     float env_[2] = {}, peakRel_ = 0.99f;
+    DcBlock dcA_[2];
     float ms_[2] = {}, gr_[2] = {}, grA_[2] = {}, grPeak_[2] = {};
     float thr_ = -12.0f, ratio_ = 4.0f, slope_ = 0.75f, att_ = 0.01f, rel_ = 0.001f, relFast_ = 0.003f;
     float rmsCoef_ = 0.01f, analogCoef_ = 0.1f, makeupLin_ = 1.0f, lastHpf_ = -1.0f;

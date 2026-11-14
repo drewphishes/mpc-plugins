@@ -311,6 +311,9 @@ public:
         pendingSwaps_ = pendingResets_ = 0;
         mirrorOrder();
         for (auto& v : lastSent_) v.store(-1.0f);   // report every display value again
+        // reset() follows every preset pick and project load: report every user parameter so the MPC's
+        // knobs show the loaded values (the MPC does not re-read them by itself).
+        for (int i = 0; i <= kLastPresetParam; ++i) if (!isMomentary(i)) markDirty(i);
     }
 
     void process(mpc::ProcessContext& ctx) override

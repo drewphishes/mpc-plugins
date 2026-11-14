@@ -107,7 +107,7 @@ def make_art():
                 d.rectangle([3, oy + y, mw - 4, oy + y + 3], fill=col)
         save(strip, fname)
     meter_strip("meter_strip.png", 26, 290, 41)                 # 60 dB in 1.5 dB steps
-    meter_strip("gr_strip.png", 26, 290, 49,                    # 24 dB of gain reduction in 0.5 dB steps
+    meter_strip("gr_strip.png", 26, 290, 41,                    # 24 dB of gain reduction in 0.6 dB steps (<= 12288 px)
                 colours=lambda t: rgba(GR_RED))
 
     lamp = Image.new("RGBA", (24, 48), (0, 0, 0, 0))
@@ -232,7 +232,7 @@ def main_tab():
     c.append(panel("status panel", "676 36 290 400"))
     c.append(strip("modified", P("Modified"), "694 50 24 24", "lamp_strip.png", 2))
     c.append(text("modified lbl", "MODIFIED", "728 44 220 36", CREAM, 24, "SemiBold"))
-    c.append(strip("gr", P("Comp GR"), "700 110 26 290", "gr_strip.png", 49))
+    c.append(strip("gr", P("Comp GR"), "700 110 26 290", "gr_strip.png", 41))
     c.append(text("gr lbl", "COMP GR", "742 110 200 30", MUTED, 22, "SemiBold"))
     c.append(value_label("gr val", P("Comp GR"), "742 144 200 34", CREAM, 26))
     c.append(text("gr hint", "0 dB at the top,", "742 330 210 26", MUTED, 18))

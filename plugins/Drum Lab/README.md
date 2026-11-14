@@ -6,7 +6,7 @@ section, auto gain matching and master controls. The plan and status are in
 [`plans/drum-lab-feasibility.md`](../../plans/drum-lab-feasibility.md); the permanent parameter
 list is [`plans/drum-lab-params.md`](../../plans/drum-lab-params.md).
 
-**Current state: Milestone 2, core DSP.** Saturation, Compression and the six-band EQ work and
+**Current state: Milestone 2b, core DSP with the first hardware fixes.** Saturation, Compression and the six-band EQ work and
 are tested numerically. Dust and Lo-Fi are empty slots in the chain until Milestone 3. The screen
 is a working test UI; the designed UI (module panels, EQ graph, analyzer) is Milestone 5.
 
@@ -19,7 +19,7 @@ Enhancements** and **External Plugin Support** both switched on.
 |---|---|
 | Master | Output, Input, Mix, Bypass, all click-free. Latency is a constant 15 samples (0.34 ms), reported to the MPC; the dry path is delayed to match, so Mix and Bypass never comb-filter |
 | Chain order | Any order of the 5 modules, saved as the `Chain Order` parameter (in presets and projects). Swap buttons or the Chain Order knob change it. Switching order during playback is not crossfaded yet (Milestone 4) |
-| Saturation | Stages A and B, 6 curves each (Tape, Console, Sampler, Tube, Transistor, Clip), Drive, Tone, Trim, per-stage on and mix, Serial or Parallel with A/B Balance, Amount macro, module mix, 2× oversampling (switchable) |
+| Saturation | Stages A and B, 6 curves each with their own voicing (Tape, Console, Sampler, Tube, Transistor, Clip), Drive, Tone, Trim, per-stage on and mix, Serial or Parallel with A/B Balance, Amount macro, module mix, 2× oversampling (switchable) |
 | Compression | Glue / Punch / Smash with different detectors and release behaviour, Clean / Analog, threshold, ratio, attack, release, auto release, knee, makeup, auto makeup, sidechain HPF, stereo link, mix, Amount macro, live GR meter |
 | EQ | HP (12/24/48 dB/oct), Low (shelf/bell), Low Mid, High Mid, High (shelf/bell), LP (12/24/48), each band on/off, EQ Depth 0–200 %, band Reset (from the plugin; not on screen yet) |
 | Live display | In/out meters, GR meter, chain names, Modified lamp, all updating live |
@@ -33,14 +33,49 @@ Known limits, measured:
 
 - **Saturation loudness.** Each curve's output is scaled by a level table measured on a drum loop
   peaking around -6 dBFS, so on that material a 0–24 dB drive sweep stays within 0.1 dB. Quieter
-  material is matched less well: on a loop 8 dB quieter, the worst case is +5.4 dB louder (Sampler,
+  material is matched less well: on a loop 8 dB quieter, the worst case is +5.7 dB louder (Transistor,
   24 dB drive). Auto Gain Match (M4) is the feature that matches loudness on any material.
 - **CPU.** With every module on (two saturation stages at 2× oversampling, compressor, six bands),
   Drum Lab uses 1.3 % of real time on this Mac (0.9 % with oversampling off). The MPC Live II is
   several times slower, so expect very roughly 6–13 % per instance. That needs measuring on the
   device (checklist item 10). Oversampling Off is the main way to save CPU.
 
-## Hardware checklist for M2 (please run on the MPC Live II and report back)
+## M2 hardware results (MPC Live II, 2026-11-14)
+
+Worked: everything off sounds identical; Parallel saturation keeps its level; the GR meter moves;
+Glue/Punch/Smash feel different; the EQ is smooth with no zipper noise and the slopes and
+Shelf/Bell switches work; swaps change the names and the sound; the macros work; presets load and
+the Modified lamp lights and clears; project reload is fine. CPU meter as reported: "on 28-30,
+off 26-30", so Drum Lab costs only a few percent.
+
+Found and fixed in M2b:
+
+- **Level meters frozen.** The plugin reports them exactly as in M1d (tested). The one new thing
+  on the MAIN page was the GR meter's picture strip at 14,210 px, over the 12,288 px the MPC draws
+  correctly (documented by both reference plugins). It is now 11,890 px, like every other strip.
+- **Knobs did not follow a preset pick** (the sound did). The MPC does not re-read values after a
+  preset or project load, so Drum Lab now reports every parameter to it after each load.
+- **Tube, Transistor and Clip sounded alike.** Each curve now has its own voicing: Tape a low
+  head bump and soft top, Tube low-mid warmth with a strong 2nd harmonic and a rolled-off top,
+  Transistor a presence boost into an asymmetric clipper (gritty upper mids), Clip stays raw. The
+  test checks every pair differs clearly (closest pair: 12.8 dB of harmonic/voicing difference).
+- **Analog was very subtle.** It now adds about 1.4 % THD at full scale with no gain reduction,
+  rising to about 4 % at 12 dB of reduction, with some even harmonics. Still a gain-cell colour,
+  not a distortion stage.
+
+## Hardware checklist for M2b (please run on the MPC Live II and report back)
+
+Replace the folder in `VST2 Plugins/` with the new build, play drums, open Drum Lab.
+
+1. MAIN: do the IN/OUT level meters move now? Does the GR meter on MAIN move by itself while
+   you're not touching anything (Comp on, threshold low)?
+2. Pick the preset `Parallel Smash`, then `Tape Warmth`: do the knobs on MAIN and on the module
+   pages jump to the preset's values?
+3. SAT: step through all six A Types at a moderate drive: do Tube, Transistor and Clip now sound
+   different from each other?
+4. COMP: Analog on and off with a few dB of GR: can you hear it now? Is it too much?
+
+## Hardware checklist for M2 (done; kept for reference)
 
 Install the new `build/dBerg Beats - VST - Drum Lab/` (replace the old folder; old projects that
 used the M1 probe builds will not restore their probe settings). Put Drum Lab on a drum track or
@@ -92,7 +127,7 @@ python3 tools/build.py "plugins/Drum Lab" --target native     # needed once, for
 .sdk-tools/zigenv/bin/python3 "plugins/Drum Lab/skin_src/make_skin.py"   # after any UI change (needs Pillow, installed in that env)
 python3 tools/build.py "plugins/Drum Lab"                      # native + arm32 + arm64 + folder
 .sdk-tools/host_sim "plugins/Drum Lab/build/native/drum-lab.dylib" test --wav "plugins/Drum Lab/build/test.wav"
-bash "plugins/Drum Lab/tests/run_tests.sh"                     # Drum Lab's own DSP and behaviour tests (64 checks)
+bash "plugins/Drum Lab/tests/run_tests.sh"                     # Drum Lab's own DSP and behaviour tests (66 checks)
 .sdk-tools/zigenv/bin/python3 "plugins/Drum Lab/skin_src/preview_skin.py"  # approximate screen previews in build/skin-preview/
 ```
 

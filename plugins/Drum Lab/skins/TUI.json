@@ -1587,7 +1587,7 @@
                                     "version": 5,
                                     "knobType": "FilmStrip",
                                     "filmStrip": "gr_strip.png",
-                                    "numFrames": 49,
+                                    "numFrames": 41,
                                     "invert": false,
                                     "dragOrientation": "Vertical",
                                     "handleName": "Parameter 81"

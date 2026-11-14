@@ -14,12 +14,15 @@
 //
 // Each stage: pre tilt (Tone) -> drive -> curve -> post tilt (half of Tone, inverted) ->
 // loudness compensation -> trim -> stage mix. Curves:
-//   Tape        soft tanh with a little even-order asymmetry and drive-dependent HF softening
-//   Console     gentle, mostly linear until pushed (subtle harmonics)
-//   Sampler     mid push (+6 dB at 1.6 kHz) into a hard clip, then 11 kHz bandwidth limit
-//   Tube        asymmetric soft clip (even harmonics)
-//   Transistor  cubic soft clip with a hard ceiling (odd harmonics, firmer knee)
-//   Clip        hard clip
+//   Tape        head-bump low shelf (+2.5 dB at 90 Hz) into a soft tanh with a little even-order
+//               asymmetry, then drive-dependent HF softening (16 kHz .. ~9 kHz)
+//   Console     gentle, mostly linear until pushed, a trace of even harmonics (transformer-like)
+//   Sampler     mid push (+6 dB at 1.6 kHz) into a hard clip, then an 11 kHz bandwidth limit
+//   Tube        low-mid warmth (+2 dB shelf at 250 Hz) into a biased tanh (strong 2nd harmonic),
+//               top rolled off from 12 kHz
+//   Transistor  presence boost (+6 dB above 2.5 kHz) into an asymmetric cubic clipper, then the
+//               boost taken back out: gritty, raspy upper-mid distortion with odd and even harmonics
+//   Clip        plain hard clip, no filtering: the rawest and brightest
 // Loudness compensation: a measured level table per curve (see updateGains), so a drive sweep stays
 // within a couple of dB of the input level.
 
@@ -62,7 +65,7 @@ public:
     }
     void reset()
     {
-        for (int c = 0; c < 2; ++c) { pre_[c].reset(); post_[c].reset(); hf_[c].reset(); mid_[c].reset(); }
+        for (int c = 0; c < 2; ++c) { pre_[c].reset(); post_[c].reset(); resetVoicing(c); }
         fade_.snap(target_.on ? 1.0f : 0.0f);
         cur_ = target_.type;
         g_ = dbToGain(target_.driveDb);
@@ -91,7 +94,7 @@ public:
             {
                 cur_ = target_.type;
                 setCurveFilters();
-                for (int c = 0; c < 2; ++c) { hf_[c].reset(); mid_[c].reset(); }
+                for (int c = 0; c < 2; ++c) resetVoicing(c);
                 fade_.target = target_.on ? 1.0f : 0.0f;
             }
             return;
@@ -105,40 +108,47 @@ public:
 private:
     float shape(int c, float x)
     {
-        float u = pre_[c].process(x) * g_;
+        const float u = preEq_[c].process(pre_[c].process(x)) * g_;
         float y;
         switch (cur_)
         {
             case kTape:
             {
                 const float t = mpc::dsp::fastTanh(u);
-                y = hf_[c].process(t + 0.06f * t * t);
+                y = t + 0.06f * t * t;
                 break;
             }
             case kConsole:
-                y = mpc::dsp::fastTanh(0.6f * u) * (1.0f / 0.6f);
-                break;
-            case kSampler:
             {
-                const float m = mid_[c].process(u);
-                y = hf_[c].process(clampf(m, -1.0f, 1.0f)) * 0.7f;
+                const float t = mpc::dsp::fastTanh(0.6f * u) * (1.0f / 0.6f);
+                y = t + 0.03f * t * t;
                 break;
             }
-            case kTube:
-                y = u >= 0.0f ? mpc::dsp::fastTanh(u) : 1.25f * mpc::dsp::fastTanh(0.8f * u);
+            case kSampler:
+                y = clampf(u, -1.0f, 1.0f) * 0.7f;
                 break;
+            case kTube:
+            {
+                // Biased tanh: tanh(u + b) - tanh(b), divided by its slope at 0 so small signals keep unity gain.
+                const float kBias = 0.4f, kTb = 0.37994896f, kSlope = 1.0f / (1.0f - kTb * kTb);
+                y = (mpc::dsp::fastTanh(u + kBias) - kTb) * kSlope;
+                break;
+            }
             case kTransistor:
             {
-                const float t = clampf(u, -1.5f, 1.5f);
-                y = t - (4.0f / 27.0f) * t * t * t;
+                // Cubic clipper, the negative side clipping 25 % earlier (slope 1 at 0 on both sides).
+                auto cub = [](float v) { const float t = clampf(v, -1.5f, 1.5f); return t - (4.0f / 27.0f) * t * t * t; };
+                y = u >= 0.0f ? cub(u) : 0.8f * cub(1.25f * u);
                 break;
             }
             default:
                 y = clampf(u, -1.0f, 1.0f);
                 break;
         }
-        return post_[c].process(y) * outGain_;
+        return post_[c].process(postEq_[c].process(hf_[c].process(y))) * outGain_;
     }
+
+    void resetVoicing(int c) { preEq_[c].reset(); postEq_[c].reset(); hf_[c].reset(); }
 
     void updateGains()
     {
@@ -146,12 +156,12 @@ private:
         // tests/plugin_test.cpp with no compensation (peaks around -6 dBFS). The output is scaled by the
         // opposite, interpolated, so turning Drive changes the colour more than the loudness.
         static const float kLevel[kNumSatTypes][5] = {
-            {-0.6f, 4.8f,  9.1f, 12.1f, 14.2f},   // Tape
-            {-0.3f, 5.5f, 10.6f, 14.6f, 17.4f},   // Console
+            { 1.0f, 6.2f, 10.1f, 12.8f, 14.5f},   // Tape
+            {-0.3f, 5.5f, 10.6f, 14.6f, 17.3f},   // Console
             {-3.3f, 2.7f,  7.3f, 10.0f, 11.8f},   // Sampler
-            {-0.4f, 5.1f,  9.6f, 12.9f, 15.1f},   // Tube
-            {-0.3f, 5.3f,  9.9f, 12.9f, 14.8f},   // Transistor
-            {-0.2f, 5.8f, 10.4f, 13.2f, 15.1f},   // Clip
+            { 1.2f, 6.7f, 11.0f, 13.9f, 15.8f},   // Tube
+            {-0.4f, 5.0f,  9.2f, 11.7f, 13.3f},   // Transistor
+            {-0.2f, 5.8f, 10.4f, 13.2f, 15.0f},   // Clip
         };
         const float* t = kLevel[cur_];
         const float x = clampf(target_.driveDb, 0.0f, 36.0f) / 6.0f;   // the Amount macro can reach 36 dB
@@ -161,13 +171,25 @@ private:
         outGain_ = dbToGain(-level + target_.trimDb);
     }
 
+    // Fixed voicing filters per curve, around the shaper (see the table at the top of the file).
     void setCurveFilters()
     {
+        using C = mpc::dsp::BiquadCoeffs;
+        C pre = C::identity(), post = C::identity();
+        float lp = 0.45f * rate_;                         // effectively open
+        switch (cur_)
+        {
+            case kTape:       pre = C::lowShelf(rate_, 90.0f, 0.7f, 2.5f); lp = 16000.0f - 300.0f * target_.driveDb; break;
+            case kSampler:    pre = C::peak(rate_, 1600.0f, 0.7f, 6.0f); lp = 11000.0f; break;
+            case kTube:       pre = C::lowShelf(rate_, 250.0f, 0.7f, 2.0f); lp = 12000.0f; break;
+            case kTransistor: pre = C::highShelf(rate_, 2500.0f, 0.7f, 6.0f); post = C::highShelf(rate_, 2500.0f, 0.7f, -6.0f); break;
+            default: break;
+        }
         for (int c = 0; c < 2; ++c)
         {
-            if (cur_ == kTape) hf_[c].setCutoff(16000.0f - 300.0f * target_.driveDb, rate_);   // 16 kHz .. ~9 kHz
-            else hf_[c].setCutoff(11000.0f, rate_);
-            mid_[c].setCoeffs(mpc::dsp::BiquadCoeffs::peak(rate_, 1600.0f, 0.7f, 6.0f));
+            preEq_[c].setCoeffs(pre);
+            postEq_[c].setCoeffs(post);
+            hf_[c].setCutoff(lp, rate_);
         }
         updateGains();
     }
@@ -179,7 +201,7 @@ private:
     float g_ = 1.0f, gTarget_ = 1.0f, driveCoef_ = 0.01f, outGain_ = 1.0f;
     Tilt pre_[2], post_[2];
     OnePoleLP hf_[2];
-    mpc::dsp::Biquad mid_[2];
+    mpc::dsp::Biquad preEq_[2], postEq_[2];
 };
 
 struct SatParams
