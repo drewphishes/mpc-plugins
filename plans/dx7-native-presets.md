@@ -25,6 +25,15 @@
 > - **Where it differs from this plan:** it is cart-based (32 patches per cart), not one flat list, and the native preset list holds 64 favourites, not the whole collection.
 > - **If the user likes it but wants the flat list:** fork it (GPL is fine for personal use) and register the whole collection as programs, using the same `reset()` + `currentProgram()` pattern it already uses (`src/DexedPlugin.cpp:109-159`).
 >
+> **User tried it (2026-11-16):**
+> - The `-mpc-sdk` build works on the Live II.
+> - The gap: the MPC's preset list holds nothing useful until favourites are saved. Patches are reached only through the CARTRIDGES/CARTS page.
+> - **Proposed next step: a personal fork** with a new name and uid, keeping all credits under GPL-3.0.
+>   - In the constructor, after `cartDir_` is set (`src/DexedPlugin.cpp:124-127`), read every `.syx` voice and add one program per voice ahead of the favourites. Unpack the voices into memory: 500 × 156 B ≈ 78 KB.
+>   - When one is picked, load it the way `loadFavourite()` does (`reset()` at `:150-159`).
+>   - The program count is fixed at load, so new carts appear after the plugin is reloaded or the MPC restarts.
+>   - Waiting for the user to choose between this fork and simply using its 64 favourites.
+>
 > **Waiting on**
 > - The user runs the 8-item hardware checklist in `plugins/DX7 Probe/README.md` on the Live II, alongside the Drum Lab checklist.
 >
