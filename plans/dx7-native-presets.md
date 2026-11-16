@@ -13,6 +13,18 @@
 >   - Recall is correct in every restore order, checked with a scratch harness that isn't kept in the repo.
 >   - Committed and pushed.
 >
+> **Existing plugin found (2026-11-16): try it before building anything.** [sd88me/mpc-vst-dx7](https://github.com/sd88me/mpc-vst-dx7), "Dexed (DX7)", GPL-3.0, v2.0.4.
+> - **What it is:** it's built on this same SDK (`mpc_plugin.h`, `tools/build.py`, `host_sim`) and uses the Dexed/MSFA engine vendored from schwung-dx7.
+> - **Which download to use:** since v2.0.3 it ships a `-mpc-sdk.zip` for the official `VST2 Plugins` route. **Use only that zip.** The `-armv7`/`-aarch64` zips install over root SSH, which is against this repo's rules.
+> - **What it does:**
+>   - reads `.syx` carts from `dx7_carts/` inside its plugin folder, including multi-bank files, with a RESCAN button;
+>   - steps cart and patch with the data wheel and Q-Links, with name readouts;
+>   - offers 64 favourites in the MPC's own PRESET menu (programs 1–64, renamed at run time and saved in `favourites.dat`);
+>   - includes a full editor and GENERATE.
+> - **What its authors checked:** mostly on a Force; one report from a Live II on OS 3.9.1 (unofficial install) with 4,508 carts. Not checked by us.
+> - **Where it differs from this plan:** it is cart-based (32 patches per cart), not one flat list, and the native preset list holds 64 favourites, not the whole collection.
+> - **If the user likes it but wants the flat list:** fork it (GPL is fine for personal use) and register the whole collection as programs, using the same `reset()` + `currentProgram()` pattern it already uses (`src/DexedPlugin.cpp:109-159`).
+>
 > **Waiting on**
 > - The user runs the 8-item hardware checklist in `plugins/DX7 Probe/README.md` on the Live II, alongside the Drum Lab checklist.
 >
