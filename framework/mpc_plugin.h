@@ -28,6 +28,9 @@
 #include <cstdarg>
 #include <cmath>
 #include <cstdint>
+#if defined(_MSC_VER)
+#include <xmmintrin.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -108,8 +111,13 @@ public:
     }
 private:
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
+  #if defined(_MSC_VER)   // MSVC has no GCC-style inline asm (desktop builds on Windows)
+    static uint32_t getMxcsr() { return (uint32_t)_mm_getcsr(); }
+    static void setMxcsr(uint32_t v) { _mm_setcsr(v); }
+  #else
     static uint32_t getMxcsr() { uint32_t v; __asm__ __volatile__("stmxcsr %0" : "=m"(v)); return v; }
     static void setMxcsr(uint32_t v) { __asm__ __volatile__("ldmxcsr %0" : : "m"(v)); }
+  #endif
 #endif
     uint64_t saved_ = 0;
 };
