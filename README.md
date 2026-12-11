@@ -1,7 +1,7 @@
 # dBerg Beats MPC plugins
 
 Free effect plugins for Akai MPC standalone hardware, made for boom bap and sample-based beats.
-**Download them from [Releases](https://github.com/drewphishes/mpc-plugins/releases/latest).**
+**Download:** [Dust Shot](downloads/dust-shot-1.4.0-mpc.zip) · [XL Out](downloads/xl-out-1.1.0-mpc.zip) · [Horn Throw](downloads/horn-throw-1.0.0-mpc.zip) · [Tape Throw](downloads/tape-throw-1.1.0-mpc.zip) (each zip has install steps in INSTALL.txt).
 
 | Plugin | What it does |
 |---|---|
