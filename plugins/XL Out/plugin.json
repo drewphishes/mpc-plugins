@@ -1,0 +1,25 @@
+{
+  "name": "XL Out",
+  "manufacturer": "dBerg Beats",
+  "version": "1.1.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "DuIy",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "XL Out",
+  "knobs": [
+    {
+      "parameter": 1,
+      "label": "XL"
+    }
+  ],
+  "shiftKnobs": [],
+  "file32": "VST/xl-out-arm32.so",
+  "file64": "VST/xl-out-arm64.so",
+  "description": "One knob: more or less late-90s 16-bit MPC output colour. Punch, warmth, up-front mids and a softer top. Made for the master out.",
+  "author": "dBerg",
+  "url": "",
+  "license": "MIT"
+}

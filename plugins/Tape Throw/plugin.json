@@ -1,0 +1,46 @@
+{
+  "name": "Tape Throw",
+  "manufacturer": "dBerg Beats",
+  "version": "1.1.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "DaEM",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "Tape Throw",
+  "knobs": [
+    {
+      "parameter": 1,
+      "label": "Time"
+    },
+    {
+      "parameter": 2,
+      "label": "Feedback"
+    },
+    {
+      "parameter": 3,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 4,
+      "label": "Age"
+    },
+    {
+      "parameter": 5,
+      "label": "Wobble"
+    },
+    {
+      "parameter": 6,
+      "label": "Duck"
+    }
+  ],
+  "file32": "VST/tape-throw-arm32.so",
+  "file64": "VST/tape-throw-arm64.so",
+  "description": "Boom bap tape echo: tempo-synced throws that come back darker, thinner and wobblier with every repeat, with 12-bit crunch and ducking.",
+  "author": "dBerg",
+  "url": "",
+  "license": "MIT"
+}

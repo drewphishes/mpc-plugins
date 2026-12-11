@@ -1,0 +1,41 @@
+{
+  "kit": "cyan",
+  "qlinkGroups": "columns",
+  "pages": [
+    {
+      "name": "TAPE",
+      "controls": [
+        {
+          "param": "Time",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Feedback",
+          "widget": "knob"
+        },
+        {
+          "param": "Age",
+          "widget": "knob"
+        },
+        {
+          "param": "Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Wobble",
+          "widget": "knob"
+        },
+        {
+          "param": "Duck",
+          "widget": "knob"
+        },
+        {
+          "param": "Volume",
+          "widget": "fader"
+        },
+        "empty"
+      ]
+    }
+  ]
+}

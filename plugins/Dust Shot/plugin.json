@@ -1,0 +1,46 @@
+{
+  "name": "Dust Shot",
+  "manufacturer": "dBerg Beats",
+  "version": "1.4.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "DQxc",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "Dust Shot",
+  "knobs": [
+    {
+      "parameter": 1,
+      "label": "Model"
+    },
+    {
+      "parameter": 2,
+      "label": "Tone"
+    },
+    {
+      "parameter": 3,
+      "label": "Verb"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 4,
+      "label": "Drive"
+    },
+    {
+      "parameter": 5,
+      "label": "Room"
+    },
+    {
+      "parameter": 7,
+      "label": "Swirl"
+    }
+  ],
+  "file32": "VST/dust-shot-arm32.so",
+  "file64": "VST/dust-shot-arm64.so",
+  "description": "Drive, room reverb, 12-bit crush and a DJ filter in one shot: makes any stab sound sampled off a dusty record.",
+  "author": "dBerg",
+  "url": "",
+  "license": "MIT"
+}

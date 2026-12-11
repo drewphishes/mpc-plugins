@@ -1,0 +1,49 @@
+name: Desktop plugins (VST3 / AU)
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "plugins/**"
+      - "framework/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            name: mac
+            targets: DustShot_VST3 DustShot_AU DustShot_Standalone DustShotTest
+            extra: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          - os: windows-latest
+            name: windows
+            targets: DustShot_VST3 DustShot_Standalone
+            extra: ""
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.extra }}
+      - name: Build
+        run: cmake --build build --config Release --parallel --target ${{ matrix.targets }}
+      - name: Test (headless)
+        if: matrix.name == 'mac'
+        run: ./build/DustShotTest_artefacts/Release/DustShotTest
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          find build -path "*_artefacts/Release/*" -maxdepth 6 \( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \) -prune -exec cp -R {} out/ \;
+          rm -rf out/DustShotTest*
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dberg-beats-plugins-${{ matrix.name }}
+          path: desktop/out

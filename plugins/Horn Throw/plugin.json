@@ -1,0 +1,46 @@
+{
+  "name": "Horn Throw",
+  "manufacturer": "dBerg Beats",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "DbHT",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "Horn Throw",
+  "knobs": [
+    {
+      "parameter": 1,
+      "label": "Time"
+    },
+    {
+      "parameter": 2,
+      "label": "Feedback"
+    },
+    {
+      "parameter": 3,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 4,
+      "label": "Age"
+    },
+    {
+      "parameter": 5,
+      "label": "Wobble"
+    },
+    {
+      "parameter": 6,
+      "label": "Duck"
+    }
+  ],
+  "file32": "VST/horn-throw-arm32.so",
+  "file64": "VST/horn-throw-arm64.so",
+  "description": "Tape Throw tuned for horn stabs: dotted-1/8 tape echoes that sit behind the stab, warble, and bloom in the gaps.",
+  "author": "dBerg",
+  "url": "",
+  "license": "MIT"
+}

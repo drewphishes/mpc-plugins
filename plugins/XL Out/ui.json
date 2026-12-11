@@ -1,0 +1,26 @@
+{
+  "kit": {
+    "theme": "cyan",
+    "accent": "ff7bafd4"
+  },
+  "style": {
+    "background": "ff1e0a11",
+    "accent": "ff7bafd4",
+    "text": "fff6f1e8",
+    "muted": "ff9fb6cc"
+  },
+  "knobImage": "xl_knob.png",
+  "knobFrames": 61,
+  "pages": [
+    {
+      "name": "XL",
+      "background": "xl_bg.png",
+      "controls": [
+        {
+          "param": "XL",
+          "widget": "knob"
+        }
+      ]
+    }
+  ]
+}

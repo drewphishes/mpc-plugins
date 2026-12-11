@@ -1,0 +1,68 @@
+{
+  "kit": {
+    "theme": "cyan",
+    "accent": "ff7bafd4"
+  },
+  "qlinkGroups": "rows",
+  "style": {
+    "background": "ff1e0a11",
+    "accent": "ff7bafd4",
+    "text": "fff6f1e8",
+    "muted": "ff9fb6cc"
+  },
+  "knobImage": "dust_knob.png",
+  "knobFrames": 127,
+  "pages": [
+    {
+      "name": "DUST",
+      "background": "dust_bg.png",
+      "controls": [
+        {
+          "param": "Model",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Bits",
+          "widget": "knob"
+        },
+        {
+          "param": "Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "Drive",
+          "widget": "knob"
+        },
+        {
+          "param": "Tone",
+          "widget": "fader",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Swirl",
+          "widget": "knob"
+        },
+        {
+          "param": "Verb",
+          "widget": "knob"
+        },
+        {
+          "param": "Room",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Volume",
+          "widget": "fader"
+        },
+        "empty",
+        "empty"
+      ]
+    }
+  ]
+}
